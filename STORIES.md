@@ -1,9 +1,9 @@
 # THE WORLD TODAY — Sunday, 6 December 2026
-29 stories, 7 regions, 6 continents, 29 pictured, 11 qualifiers
-Regions: Mideast 6, Europe 15, Africa 3, Asia-Pacific 2, N. America 1, LatAm 1, Oceania 1. Left out: 9 items dated 4–5 December 2026.
+30 stories, 7 regions, 6 continents, 30 pictured, 11 qualifiers
+Regions: Mideast 6, Europe 16, Africa 3, Asia-Pacific 2, N. America 1, LatAm 1, Oceania 1. Left out: 9 items dated 4–5 December 2026.
 
 ### 1. Five tankers burn in Strait of Hormuz — Mideast — CLAIM — Al Jazeera, 6 December 2026
-Iran's Revolutionary Guard says five tankers burned during unauthorised transfers between ships in the Strait of Hormuz. The Associated Press could not independently confirm the claim. Reports of the fires came in the early hours of 6 December 2026.
+Iran's Revolutionary Guard says five tankers burned during unauthorised transfers between ships in the Strait of Hormuz. The Associated Press could not independently confirm the claim. Reports of the fires came in the early hours of 6 December 2026. Al Jazeera first reported the fires at 06:34 WIB.
 Poster: Hero scene: three large tanker silhouettes with tall flames on a dark sea; map pin 1 at the Strait of Hormuz.
 
 ### 2. Doha Forum opens day two on trust — Mideast — CONFIRMED — QNA, 6 December 2026
@@ -117,6 +117,10 @@ Poster: Score in the qualifiers strip; map pin 28 at Quito.
 ### 29. Queensland heatwave — Oceania — CONFIRMED — ABC, 6 December 2026
 Queensland faced a heatwave, with Birdsville forecast to hit 46 degrees Celsius on Sunday and Maree 47 degrees. Queensland reached 44.5 degrees on Saturday, and temperatures above 40 degrees were recorded in parts of every mainland state, with some areas above 45 degrees.
 Poster: Featured scene: sun with rays icon; map pin 29 at Brisbane.
+
+### 30. Gukesh must win Game 10 to stay alive — Europe — CONFIRMED — Chess.com, 6 December 2026
+Defending champion Gukesh Dommaraju faces challenger Javokhir Sindarov in Game 10 of the World Chess Championship in Geneva. Sindarov leads 5.5-3.5 after nine games. Gukesh has the white pieces in the 14-game match. Game 10 starts at 15:00 CET.
+Poster: Featured scene: chess knight icon; map pin 30 at Geneva.
 
 ## Left Out
 - Fort Hood execution — 5 December 2026 (first US military execution since 1961; excluded as stale)

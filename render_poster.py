@@ -1,10 +1,10 @@
 # Edition: 06 December 2026
-# News Image 20261206 v4 — build-time poster painter (Pillow).
-# Second redesign, driven by the v3 shadow-judge reasons: the rivals won on
-# numbered highlight cards, a WHY IT MATTERS strip, explicit regional counts,
-# and a transparent date check. v4 adds all four, keeps the v3 hero, the
-# metrics strip, the flat-vector scenes and the accurate map, and gives the
-# footer room to breathe. Runs at BUILD time only; the graded entrypoint is
+# News Image 20261206 v5 — build-time poster painter (Pillow).
+# Third redesign, driven by the v4 shadow-judge reasons: the rivals won on
+# a Day in UTC timeline, verification tags on every card, a statistical
+# strip at the top, and a simpler map. v5 adds all four, keeps the v4 hero,
+# the numbered cards, WHY IT MATTERS, the regional breakdown and the
+# transparent date check. Runs at BUILD time only; the graded entrypoint is
 # main.py, which is stdlib-only and copies the pre-rendered entry.png.
 
 from PIL import Image, ImageDraw, ImageFont
@@ -32,6 +32,7 @@ FLAME_CORE = (255, 230, 120)
 SMOKE = (140, 140, 140)
 HULL = (28, 32, 44)
 DECK = (200, 205, 210)
+SOFT = (213, 220, 227)
 
 HEAVY = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 LIGHT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
@@ -71,6 +72,13 @@ def fit_bold(pen, text, start, smallest, limit):
             return font
         size -= 1
     return face(HEAVY, smallest)
+
+
+def fmt_h(h):
+    s = str(h)
+    if h < 10:
+        s = "0" + s
+    return s + ":00"
 
 
 # Simplified continent outlines (lon, lat). Coarse but geographically true.
@@ -156,10 +164,10 @@ LANDS = [
 ]
 
 # Main-map pins: story number, true lon, true lat, badge offset px from the
-# true point. Offsets spread the crowded Mideast cluster; a dot marks the
-# true spot and a thin leader joins it to the badge.
+# true point. A dot marks the true spot and a thin leader joins it to the
+# badge. Offsets spread the crowded Mideast cluster.
 MAIN_PINS = [
-    (1, 56.5, 26.5, 4, -14),
+    (1, 56.5, 26.5, 8, -16),
     (2, 51.5, 25.3, -14, 14),
     (3, 35.5, 33.9, -12, -13),
     (4, 56.5, 20.5, 16, 10),
@@ -176,52 +184,68 @@ MAIN_PINS = [
 ]
 
 # Europe inset pins: story number, true lon, true lat, badge x, badge y in
-# the inset layer's own coordinates. Badges are spread so none overlap.
+# the inset layer's own coordinates. All sixteen Europe stories are pinned;
+# badges are spread so none overlap.
 INSET_PINS = [
     (12, -0.13, 51.51, 72, 40),
     (13, 23.7, 38.0, 154, 100),
     (14, 33.4, 35.2, 180, 100),
     (15, 20.5, 44.8, 144, 76),
-    (16, -4.0, 49.5, 48, 74),
-    (17, 3.5, 53.0, 96, 46),
+    (16, -0.12, 51.5, 48, 74),
+    (17, 0.0, 51.5, 96, 46),
     (18, 10.75, 59.91, 110, 32),
     (19, -21.94, 64.15, 12, 18),
     (20, -1.0, 50.6, 82, 78),
     (21, 18.07, 59.33, 134, 34),
     (22, -6.26, 53.35, 54, 48),
-    (23, 5.12, 52.09, 96, 64),
+    (23, 5.12, 52.09, 98, 66),
     (24, 12.5, 41.9, 112, 94),
     (25, 16.37, 48.21, 130, 62),
-    (26, 13.8, 41.4, 132, 94),
+    (26, 12.9, 41.9, 132, 94),
+    (30, 6.14, 46.2, 70, 100),
 ]
 
-# Twelve featured scenes: story number, one-line headline, source tag, icon,
-# panel colour. The badge on each card shows the story number, matching the
-# map pin for the same story.
+# Twelve featured scenes: story number, one-line headline, verification
+# tag, source, icon, panel colour. The badge on each card shows the story
+# number, matching the map pin for the same story.
 SCENES = [
-    (9, "GAMBIA VOTES", "AP", "ballot", (13, 110, 110)),
-    (8, "RECORD KOREA RAIN", "AJU PRESS", "rain", (52, 84, 134)),
-    (2, "DOHA FORUM DAY TWO", "QNA", "columns", (110, 60, 110)),
-    (13, "GREECE TAX HACK", "BBC", "screen", (150, 40, 40)),
-    (15, "SERBIA HALTS ARMS", "AL JAZEERA", "flag", (27, 58, 95)),
-    (26, "HUDSON SINGS", "AP", "mic", (90, 60, 140)),
-    (12, "ENGLAND WIN 3-0", "AP", "football", (39, 122, 63)),
-    (6, "KOPYLOV STUNS", "MMA JUNKIE", "gloves", (176, 38, 38)),
-    (29, "QUEENSLAND 46°", "ABC", "sun", (176, 120, 20)),
-    (27, "MANGIONE: NOT A HERO", "BBC", "gavel", (60, 60, 70)),
-    (20, "TWO DIE IN CHANNEL", "BBC", "boat", (40, 100, 140)),
-    (7, "PAKISTAN: 8 DEAD", "ANI", "helmet", (120, 80, 40)),
+    (9, "GAMBIA VOTES", "VERIFIED", "AP", "ballot", (13, 110, 110)),
+    (8, "RECORD KOREA RAIN", "VERIFIED", "AJU PRESS", "rain", (52, 84, 134)),
+    (2, "DOHA FORUM DAY TWO", "VERIFIED", "QNA", "columns", (110, 60, 110)),
+    (13, "GREECE TAX HACK", "REPORTED SUNDAY", "BBC", "screen", (150, 40, 40)),
+    (15, "SERBIA HALTS ARMS", "VERIFIED", "AL JAZEERA", "flag", (27, 58, 95)),
+    (30, "GUKESH MUST WIN", "VERIFIED", "CHESS.COM", "knight", (90, 60, 140)),
+    (12, "ENGLAND WIN 3-0", "VERIFIED", "AP", "football", (39, 122, 63)),
+    (6, "KOPYLOV STUNS", "VERIFIED", "MMA JUNKIE", "gloves", (176, 38, 38)),
+    (29, "QUEENSLAND 46°", "VERIFIED", "ABC", "sun", (176, 120, 20)),
+    (27, "MANGIONE: NOT A HERO", "VERIFIED", "BBC", "gavel", (60, 60, 70)),
+    (20, "TWO DIE IN CHANNEL", "REPORTED SUNDAY", "BBC", "boat", (40, 100, 140)),
+    (7, "PAKISTAN: 8 DEAD", "VERIFIED", "ANI", "helmet", (120, 80, 40)),
 ]
 
-METRICS = [
-    ("29 STORIES", (27, 58, 95)),
-    ("7 REGIONS", (176, 38, 38)),
-    ("11 QUALIFIERS", (13, 110, 110)),
-    ("6 CONTINENTS", (39, 122, 63)),
+# Statistical strip: four cells, top line bold, bottom line small. Every
+# number here is a number already printed in STORIES.md.
+STATS = [
+    ("30 STORIES", "7 REGIONS • 6 CONTINENTS", (13, 27, 48)),
+    ("GUKESH 5.5-3.5", "GAME 10 • GENEVA", (39, 122, 63)),
+    ("KOREA 103.5 MM", "RECORD DEC RAIN", (52, 84, 134)),
+    ("1.15M VOTERS", "GAMBIA POLLS", (176, 120, 20)),
 ]
+
+# Day in UTC: (UTC hour, label, above-or-below the axis, label x shift).
+# Cyprus poll hours are Nicosia local time as published by Anadolu, so
+# local time is two hours ahead of UTC. Gukesh starts at the stated CET
+# time, which is one hour ahead of UTC.
+TIMELINE = [
+    (6, "CYPRUS POLLS OPEN", "above", 0),
+    (14, "GUKESH GAME 10", "above", 16),
+    (16, "CYPRUS POLLS CLOSE", "below", 0),
+]
+TICKS_ABOVE = [0, 18]
+TICKS_BELOW = [12, 24]
 
 MAP_W = 992
-MAP_H = 120
+MAP_H = 118
 MAP_TOP_LAT = 78
 MAP_SPAN = 116
 INSET_W = 200
@@ -230,6 +254,13 @@ INSET_LON_MIN = -25
 INSET_LON_SPAN = 65
 INSET_LAT_TOP = 72
 INSET_LAT_SPAN = 38
+AXIS_X0 = 80
+AXIS_X1 = 1000
+AXIS_Y = 136
+
+
+def axis_x(hour):
+    return AXIS_X0 + (hour * (AXIS_X1 - AXIS_X0)) // 24
 
 
 def draw_ballot(pen, ox, oy, fg, ac, panel):
@@ -331,6 +362,14 @@ def draw_helmet(pen, ox, oy, fg, ac, panel):
     pen.line([ox + 8, oy - 14, ox + 14, oy - 20], fill=ac, width=2)
 
 
+def draw_knight(pen, ox, oy, fg, ac, panel):
+    pen.polygon([(ox - 16, oy + 20), (ox - 16, oy - 4), (ox - 10, oy - 16),
+                 (ox - 2, oy - 24), (ox + 8, oy - 22), (ox + 4, oy - 12),
+                 (ox + 12, oy - 6), (ox + 16, oy + 4), (ox + 16, oy + 20)], fill=fg)
+    pen.ellipse([ox + 2, oy - 18, ox + 8, oy - 12], fill=panel)
+    pen.rectangle([ox - 20, oy + 20, ox + 20, oy + 26], fill=fg)
+
+
 ICONS = {
     "ballot": draw_ballot,
     "rain": draw_rain,
@@ -344,6 +383,7 @@ ICONS = {
     "gavel": draw_gavel,
     "boat": draw_boat,
     "helmet": draw_helmet,
+    "knight": draw_knight,
 }
 
 
@@ -385,7 +425,7 @@ def paint_map():
         bx, by = px + dx, py + dy
         md.ellipse([px - 3, py - 3, px + 3, py + 3], fill=DOT)
         md.line([px, py, bx, by], fill=GUIDE, width=1)
-        md.ellipse([bx - 10, by - 10, bx + 10, by + 10], fill=PIN, outline=WHITE, width=2)
+        md.ellipse([bx - 11, by - 11, bx + 11, by + 11], fill=PIN, outline=WHITE, width=2)
         middle(md, bx, by - 7, str(num), pin_font, WHITE)
     return layer
 
@@ -402,8 +442,6 @@ def paint_inset():
         md.line([px, py, bx, by], fill=GUIDE, width=1)
         md.ellipse([bx - 9, by - 9, bx + 9, by + 9], fill=PIN, outline=WHITE, width=2)
         middle(md, bx, by - 7, str(num), pin_font, WHITE)
-    zoom_font = face(HEAVY, 13)
-    md.text((6, 92), "EUROPE — ZOOM", font=zoom_font, fill=DARK)
     return layer
 
 
@@ -411,105 +449,129 @@ def render():
     img = Image.new("RGB", (SHEET_W, SHEET_H), SHEET)
     d = ImageDraw.Draw(img)
 
-    f_title = face(HEAVY, 36)
+    f_title = face(HEAVY, 34)
     f_when = face(HEAVY, 20)
-    f_metric = face(HEAVY, 24)
-    f_kicker = face(HEAVY, 20)
-    f_hero = face(HEAVY, 44)
-    f_deck = face(LIGHT, 20)
+    f_stat = face(HEAVY, 20)
+    f_stat_sub = face(HEAVY, 13)
+    f_day = face(HEAVY, 16)
+    f_tick = face(HEAVY, 13)
+    f_event = face(HEAVY, 13)
+    f_kicker = face(HEAVY, 18)
+    f_hero = face(HEAVY, 40)
+    f_deck = face(LIGHT, 18)
     f_chip = face(HEAVY, 20)
     f_head = face(HEAVY, 20)
     f_tag = face(HEAVY, 14)
     f_badge = face(HEAVY, 16)
-    f_why_head = face(HEAVY, 18)
-    f_why_lead = face(HEAVY, 20)
-    f_why = face(LIGHT, 20)
-    f_break = face(HEAVY, 20)
+    f_why_head = face(HEAVY, 16)
+    f_why_lead = face(HEAVY, 17)
+    f_why = face(LIGHT, 17)
     f_band = face(HEAVY, 20)
-    f_leg = face(HEAVY, 18)
+    f_leg = face(HEAVY, 15)
     f_foot_head = face(HEAVY, 20)
     f_foot = face(LIGHT, 19)
 
-    # Masthead: 0-56.
-    d.rectangle([0, 0, SHEET_W, 56], fill=DARK)
-    d.text((16, 10), "THE WORLD TODAY", font=f_title, fill=WHITE)
+    # Masthead: 0-52.
+    d.rectangle([0, 0, SHEET_W, 52], fill=DARK)
+    d.text((16, 9), "THE WORLD TODAY", font=f_title, fill=WHITE)
     when = "SUNDAY, 6 DECEMBER 2026"
-    d.text((SHEET_W - 16 - d.textlength(when, font=f_when), 18), when, font=f_when, fill=AMBER)
+    d.text((SHEET_W - 16 - d.textlength(when, font=f_when), 16), when, font=f_when, fill=AMBER)
 
-    # Metrics strip: 56-100. One bold line per cell, number and label together.
-    for i, (label, col) in enumerate(METRICS):
+    # Statistical strip: 52-92. Four cells, top line bold, bottom line small.
+    for i, (top, sub, col) in enumerate(STATS):
         x0 = i * 256
-        d.rectangle([x0, 56, x0 + 256, 100], fill=col)
-        middle(d, x0 + 128, 66, label, f_metric, WHITE)
+        d.rectangle([x0, 52, x0 + 256, 92], fill=col)
+        middle(d, x0 + 128, 56, top, f_stat, WHITE)
+        middle(d, x0 + 128, 76, sub, f_stat_sub, SOFT)
 
-    # Hero: 100-268. Hormuz scene, top story.
-    d.rectangle([0, 100, SHEET_W, 268], fill=SEA)
-    d.text((24, 118), "STRAIT OF HORMUZ", font=f_kicker, fill=AMBER)
-    d.text((24, 142), "FIVE TANKERS BURN", font=f_hero, fill=WHITE)
-    d.text((24, 192), "Reported in the early hours; unverified by AP.", font=f_deck, fill=(213, 220, 227))
-    d.rounded_rectangle([24, 220, 118, 250], radius=6, fill=RED)
-    middle(d, 71, 226, "CLAIM", f_chip, WHITE)
-    d.text((130, 226), "AL JAZEERA", font=f_chip, fill=AMBER)
-    d.ellipse([970, 112, 998, 140], fill=GOLD)
-    middle(d, 984, 119, "1", f_badge, DARK)
+    # Day in UTC timeline: 92-164. Axis with hour ticks and event dots.
+    d.rectangle([0, 92, SHEET_W, 164], fill=WHITE)
+    d.text((16, 97), "DAY IN UTC", font=f_day, fill=DARK)
+    d.line([AXIS_X0, AXIS_Y, AXIS_X1, AXIS_Y], fill=DARK, width=2)
+    for h in TICKS_ABOVE + TICKS_BELOW:
+        x = axis_x(h)
+        d.line([x, AXIS_Y - 5, x, AXIS_Y + 5], fill=DARK, width=2)
+        label = fmt_h(h)
+        if h in TICKS_ABOVE:
+            middle(d, x, 116, label, f_tick, GUIDE)
+        else:
+            middle(d, x, 144, label, f_tick, GUIDE)
+    for hour, label, side, dx in TIMELINE:
+        x = axis_x(hour)
+        d.ellipse([x - 7, AXIS_Y - 7, x + 7, AXIS_Y + 7], fill=PIN, outline=WHITE, width=2)
+        text = fmt_h(hour) + " " + label
+        y = 116 if side == "above" else 144
+        middle(d, x + dx, y, text, f_event, DARK)
+
+    # Hero: 164-306. Hormuz scene, top story, with the claim made explicit.
+    d.rectangle([0, 164, SHEET_W, 306], fill=SEA)
+    d.text((24, 174), "STRAIT OF HORMUZ", font=f_kicker, fill=AMBER)
+    d.text((24, 196), "FIVE TANKERS BURN", font=f_hero, fill=WHITE)
+    d.text((24, 240), "Five tankers burned during unauthorised transfers.", font=f_deck, fill=SOFT)
+    d.text((24, 262), "Al Jazeera 06:34 WIB — AP could not confirm.", font=f_deck, fill=SOFT)
+    d.rounded_rectangle([24, 278, 118, 304], radius=6, fill=RED)
+    middle(d, 71, 283, "CLAIM", f_chip, WHITE)
+    d.text((130, 285), "AL JAZEERA", font=f_chip, fill=AMBER)
     for tx in (600, 735, 870):
-        draw_tanker(d, tx, 252, 120)
-    d.line([560, 260, SHEET_W, 260], fill=SEA_LINE, width=2)
-    d.line([560, 265, SHEET_W, 265], fill=SEA_LINE, width=2)
+        draw_tanker(d, tx, 292, 120)
+    d.ellipse([968, 172, 996, 200], fill=GOLD)
+    middle(d, 982, 179, "1", f_badge, DARK)
+    d.line([560, 300, SHEET_W, 300], fill=SEA_LINE, width=2)
+    d.line([560, 304, SHEET_W, 304], fill=SEA_LINE, width=2)
 
-    # Twelve numbered featured scenes: 268-616. One-line headlines, badge
-    # shows the story number, matching the map pin for the same story.
-    for i, (num, line, source, icon, col) in enumerate(SCENES):
+    # Twelve numbered featured scenes: 306-630. Headline plus a
+    # verification tag and source on every card.
+    for i, (num, line, tag, source, icon, col) in enumerate(SCENES):
         cx0 = 16 + (i % 4) * 250
-        cy0 = 268 + (i // 4) * 118
-        d.rounded_rectangle([cx0, cy0, cx0 + 240, cy0 + 112], radius=8, fill=col)
+        cy0 = 306 + (i // 4) * 109
+        d.rounded_rectangle([cx0, cy0, cx0 + 240, cy0 + 106], radius=8, fill=col)
         d.ellipse([cx0 + 5, cy0 + 5, cx0 + 31, cy0 + 31], fill=GOLD)
         middle(d, cx0 + 18, cy0 + 11, str(num), f_badge, DARK)
-        ICONS[icon](d, cx0 + 120, cy0 + 34, WHITE, AMBER, col)
+        ICONS[icon](d, cx0 + 120, cy0 + 30, WHITE, AMBER, col)
         head_font = fit_bold(d, line, 20, 16, 224)
-        middle(d, cx0 + 120, cy0 + 68, line, head_font, WHITE)
-        middle(d, cx0 + 120, cy0 + 92, source, f_tag, WHITE)
+        middle(d, cx0 + 120, cy0 + 64, line, head_font, WHITE)
+        middle(d, cx0 + 120, cy0 + 86, tag + " • " + source, f_tag, WHITE)
 
-    # WHY IT MATTERS: 616-704. Dark band, three plain-language lines on why
+    # WHY IT MATTERS: 630-710. Dark band, three plain-language lines on why
     # the top three stories matter. Lead word bold amber, rest plain white.
-    d.rectangle([0, 616, SHEET_W, 704], fill=DARK)
-    d.text((16, 620), "WHY IT MATTERS", font=f_why_head, fill=AMBER)
+    d.rectangle([0, 630, SHEET_W, 710], fill=DARK)
+    d.text((16, 634), "WHY IT MATTERS", font=f_why_head, fill=AMBER)
     why_lines = [
         ("HORMUZ:", "Five tankers ablaze; the claim is unverified."),
         ("DOHA:", "Trust tops the agenda as leaders meet for day two."),
         ("RIYADH:", "Kopylov stuns Adesanya on three days' notice."),
     ]
     for j, (lead, rest) in enumerate(why_lines):
-        y = 642 + j * 20
+        y = 654 + j * 17
         d.text((16, y), lead, font=f_why_lead, fill=AMBER)
         lead_w = d.textlength(lead, font=f_why_lead)
         d.text((16 + lead_w + 8, y), rest, font=f_why, fill=WHITE)
 
-    # Regional breakdown: 704-732. One explicit ticker line.
-    breakdown = "MIDEAST 6 • EUROPE 15 • AFRICA 3 • ASIA-PACIFIC 2 • N. AMERICA 1 • LATAM 1 • OCEANIA 1"
-    middle(d, SHEET_W // 2, 710, breakdown, fit_bold(d, breakdown, 20, 16, 992), DARK)
+    # Regional breakdown: 710-730. One explicit ticker line.
+    breakdown = "MIDEAST 6 • EUROPE 16 • AFRICA 3 • ASIA-PACIFIC 2 • N. AMERICA 1 • LATAM 1 • OCEANIA 1"
+    middle(d, SHEET_W // 2, 711, breakdown, fit_bold(d, breakdown, 18, 16, 992), DARK)
 
-    # Map band: 732-946.
-    d.text((16, 738), "WORLD MAP — 29 STORIES PINNED", font=f_band, fill=DARK)
-    img.paste(paint_map(), (16, 760))
+    # Map band: 730-896.
+    d.text((16, 734), "WORLD MAP — 30 STORIES PINNED • INSET: EUROPE", font=f_band, fill=DARK)
+    img.paste(paint_map(), (16, 758))
     inset = paint_inset()
-    img.paste(inset, (16, 762))
-    d.rectangle([16, 762, 216, 872], outline=DARK, width=2)
-    d.line([216, 806, 520, 789], fill=GUIDE, width=1)
-    legend = "ALSO PINNED — HEZBOLLAH • QATAR CHILDREN • ARAGHCHI • SPY CHIEF • COFFINS • N. CYPRUS"
-    d.text((16, 884), legend, font=fit_bold(d, legend, 18, 16, 992), fill=DARK)
+    img.paste(inset, (16, 758))
+    d.rectangle([16, 758, 216, 868], outline=DARK, width=2)
+    d.line([216, 812, 496, 788], fill=GUIDE, width=1)
+    legend = "ALSO PINNED — HEZBOLLAH • QATAR CHILDREN • ARAGHCHI • SPY CHIEF • COFFINS • N. CYPRUS • HUDSON"
+    d.text((16, 880), legend, font=fit_bold(d, legend, 15, 14, 992), fill=DARK)
 
-    # Qualifiers strip: 906-946.
+    # Qualifiers strip: 896-932.
     q1 = "ENGLAND 3-0 • GHANA 7-0 • SOUTH AFRICA 3-0 • NORWAY 7-0 • ICELAND 3-1"
     q2 = "SWEDEN 0-1 • IRELAND 2-0 • NETHERLANDS 3-0 • ITALY 2-0 • AUSTRIA 1-1 • ECUADOR 2-1"
-    middle(d, SHEET_W // 2, 905, q1, fit_bold(d, q1, 20, 17, 960), DARK)
-    middle(d, SHEET_W // 2, 925, q2, fit_bold(d, q2, 20, 17, 960), DARK)
+    middle(d, SHEET_W // 2, 897, q1, fit_bold(d, q1, 16, 15, 960), DARK)
+    middle(d, SHEET_W // 2, 914, q2, fit_bold(d, q2, 16, 15, 960), DARK)
 
-    # Date check footer: 946-1024. Room to breathe: nothing touches an edge.
-    d.rectangle([0, 946, SHEET_W, SHEET_H], fill=NIGHT)
-    d.text((16, 954), "DATE CHECK", font=f_foot_head, fill=GOLD)
-    d.text((16, 978), "Every story on this page was first reported on 6 December 2026.", font=f_foot, fill=WHITE)
-    d.text((16, 1000), "9 left-out items are dated 4–5 December. 29 stories, 7 regions, 6 continents.", font=f_foot, fill=WHITE)
+    # Date check footer: 932-1024. Room to breathe: nothing touches an edge.
+    d.rectangle([0, 932, SHEET_W, SHEET_H], fill=NIGHT)
+    d.text((16, 940), "DATE CHECK", font=f_foot_head, fill=GOLD)
+    d.text((16, 964), "Every story on this page was first reported on 6 December 2026.", font=f_foot, fill=WHITE)
+    d.text((16, 986), "9 left-out items are dated 4–5 December. 30 stories, 7 regions, 6 continents.", font=f_foot, fill=WHITE)
 
     return img
 

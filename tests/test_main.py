@@ -1,4 +1,4 @@
-"""Tests for news-image-20261206 v4. Run: python3 -m unittest discover -s tests -v"""
+"""Tests for news-image-20261206 v5. Run: python3 -m unittest discover -s tests -v"""
 
 import ast
 import hashlib
@@ -50,14 +50,14 @@ class TestStories(unittest.TestCase):
     def test_story_table_counts(self):
         text = read_text(STORIES)
         headings = re.findall(r"^### \d+\. ", text, re.M)
-        self.assertEqual(len(headings), 29, "expected 29 story headings")
+        self.assertEqual(len(headings), 30, "expected 30 story headings")
         regions = set(re.findall(r"^### \d+\. .*? \u2014 (.*?) \u2014 ", text, re.M))
         self.assertEqual(len(regions), 7, f"expected 7 regions, got {regions}")
-        self.assertIn("29 stories, 7 regions, 6 continents, 29 pictured", text)
+        self.assertIn("30 stories, 7 regions, 6 continents, 30 pictured", text)
         self.assertIn("11 qualifiers", text)
-        self.assertIn("Regions: Mideast 6, Europe 15, Africa 3, Asia-Pacific 2", text)
+        self.assertIn("Regions: Mideast 6, Europe 16, Africa 3, Asia-Pacific 2", text)
         posters = re.findall(r"^Poster: ", text, re.M)
-        self.assertEqual(len(posters), 29, "expected 29 Poster lines")
+        self.assertEqual(len(posters), 30, "expected 30 Poster lines")
 
     def test_all_stories_dated_edition_day(self):
         text = read_text(STORIES)
@@ -113,10 +113,11 @@ class TestNumbersGate(unittest.TestCase):
         self.assertIn("06 December 2026", read_text(MAIN))
 
 
-class TestV4Structure(unittest.TestCase):
-    def test_twelve_numbered_scenes(self):
+class TestV5Structure(unittest.TestCase):
+    def test_twelve_numbered_scenes_and_pins(self):
         src = read_text(RENDER)
         self.assertIn('"WHY IT MATTERS"', src)
+        self.assertIn('"DAY IN UTC"', src)
         self.assertIn("MIDEAST 6", src)
         self.assertIn("DATE CHECK", src)
         sys.path.insert(0, str(REPO))
@@ -126,8 +127,33 @@ class TestV4Structure(unittest.TestCase):
         self.assertEqual(len(set(numbers)), 12, "scene story numbers must be unique")
         for num in numbers:
             self.assertIn(f"### {num}. ", read_text(STORIES), f"scene {num} has no story heading")
-        self.assertEqual(len(render_poster.MAIN_PINS) + len(render_poster.INSET_PINS), 29,
-                         "map pins must cover all 29 stories")
+        self.assertEqual(len(render_poster.MAIN_PINS) + len(render_poster.INSET_PINS), 30,
+                         "map pins must cover all 30 stories")
+        inset_numbers = sorted(n for n, *_ in render_poster.INSET_PINS)
+        self.assertEqual(len(inset_numbers), 16, "expected 16 Europe inset pins")
+        self.assertIn(30, inset_numbers, "Gukesh (30) must be pinned in the Europe inset")
+
+    def test_timeline_hours_from_stories(self):
+        # Every timeline hour must trace to a time printed in STORIES.md.
+        text = read_text(STORIES)
+        self.assertIn("08:00", text, "Cyprus polls open time missing from STORIES.md")
+        self.assertIn("18:00", text, "Cyprus polls close time missing from STORIES.md")
+        self.assertIn("15:00 CET", text, "Gukesh start time missing from STORIES.md")
+        sys.path.insert(0, str(REPO))
+        import render_poster
+        self.assertEqual(len(render_poster.TIMELINE), 3, "expected 3 timeline events")
+        hours = sorted(h for h, *_ in render_poster.TIMELINE)
+        self.assertEqual(hours, [6, 14, 16], f"unexpected timeline hours: {hours}")
+
+    def test_stats_strip_present(self):
+        sys.path.insert(0, str(REPO))
+        import render_poster
+        self.assertEqual(len(render_poster.STATS), 4, "expected 4 stats cells")
+        tops = [top for top, _, _ in render_poster.STATS]
+        self.assertIn("30 STORIES", tops)
+        self.assertIn("GUKESH 5.5-3.5", tops)
+        self.assertIn("KOREA 103.5 MM", tops)
+        self.assertIn("1.15M VOTERS", tops)
 
 
 class TestMainStdlibOnly(unittest.TestCase):
@@ -142,7 +168,7 @@ class TestMainStdlibOnly(unittest.TestCase):
                 self.assertIn((node.module or "").split(".")[0], allowed, f"non-stdlib import: {node.module}")
 
     def test_main_copies_entry(self):
-        tmp = Path("/tmp/ni06v4-main-test-out")
+        tmp = Path("/tmp/ni06v5-main-test-out")
         if tmp.exists():
             shutil.rmtree(tmp)
         env = dict(os.environ)
