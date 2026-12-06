@@ -1,460 +1,273 @@
-"""News Image 20261206 v1 — one-image world-news poster.
-
-Reads STORIES.md next to this file and renders entry.png (1024 by
-1024) into MAKEFUN_OUTPUT_DIR (default /output). All layout numbers
-come from the STORIES.md Layout section; every story number comes
-from the data file. The poster is flat geometric art drawn in code:
-no photographs, no copied images.
-"""
-
-# Edition date: 6 December 2026 — the masthead draws "6 December 2026".
-
-import os
-import re
-from pathlib import Path
+# Edition: 06 December 2026
+# News Image 20261206 v2 — build-time renderer (Pillow).
+# Produces entry.png (1024x1024) from the story slate in STORIES.md.
+# This file runs at BUILD time only; the graded entrypoint is main.py,
+# which is stdlib-only and copies the pre-rendered entry.png.
 
 from PIL import Image, ImageDraw, ImageFont
 
-W = 1024
-MARGIN = 24
-GUTTER = 12
-MASTHEAD_H = 68
-TICKER_H = 30
-MAP_H = 116
-HERO_H = 288
-ALSO_H = 48
-FOOTER_H = 30
-COLS = 3
-ROWS = 4
-HERO_HEADLINE = 36
-HERO_DECK = 26
-GRID_HEADLINE = 24
-CAPTION = 20
-MAP_LABEL = 20
-FOOTER_TEXT = 16
-PIN = 28
-BAR = 8
+WIDTH = 1024
+HEIGHT = 1024
 
-REGION_COLORS = {
-    "Europe": "navy",
-    "Mideast": "darkred",
-    "Asia-Pacific": "steelblue",
-    "Africa": "darkgreen",
-    "N. America": "darkslategray",
-    "LatAm": "darkorange",
-    "Oceania": "teal",
-}
+INK = (17, 17, 17)
+PAPER = (255, 255, 255)
+RED = (176, 58, 46)
+GOLD = (232, 184, 75)
+NAVY = (15, 42, 67)
+SEA = (23, 68, 105)
+GRAY = (90, 96, 102)
+LIGHT = (216, 216, 216)
+LINE = (154, 154, 154)
+CARD_LINE = (221, 221, 221)
+DECK = (213, 220, 227)
+HULL = (8, 12, 24)
+FLAME = (255, 110, 30)
+FLAME_IN = (255, 190, 60)
+SMOKE = (150, 150, 150)
 
-REGION_CONTINENT = {
-    "Europe": "Europe",
-    "Mideast": "Asia",
-    "Asia-Pacific": "Asia",
-    "Africa": "Africa",
-    "N. America": "North America",
-    "LatAm": "South America",
-    "Oceania": "Oceania",
-}
-
-FONT_PATHS_BOLD = [
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-    "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
-]
-FONT_PATHS = [
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    "/usr/share/fonts/TTF/DejaVuSans.ttf",
-]
+FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+FONT_REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
 
-def load_font(bold, size):
-    paths = FONT_PATHS_BOLD if bold else FONT_PATHS
-    for path in paths:
-        if Path(path).exists():
-            return ImageFont.truetype(path, size)
-    return ImageFont.load_default(size=size)
+def font(path, size):
+    return ImageFont.truetype(path, size)
 
 
-def parse_stories(path):
-    text = Path(path).read_text()
-    stories = []
-    left_out = []
-    claims = None
-    in_left_out = False
-    current = None
-    for line in text.splitlines():
-        m = re.search(r"(\d+) stories, (\d+) regions, (\d+) continents", line)
-        if m:
-            claims = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
-        if line.startswith("## Left out"):
-            in_left_out = True
-            continue
-        if in_left_out:
-            if line.startswith("- "):
-                left_out.append(line[2:])
-            continue
-        if line.startswith("### "):
-            body = line[4:]
-            num, rest = body.split(". ", 1)
-            parts = rest.split(" — ")
-            source_date = parts[3]
-            source, date = source_date.rsplit(", ", 1)
-            current = {
-                "n": int(num),
-                "title": parts[0],
-                "region": parts[1],
-                "status": parts[2],
-                "source": source,
-                "date": date,
-                "poster": None,
-                "pin": None,
-                "deck": None,
-            }
-            stories.append(current)
-            continue
-        if current is not None and line.startswith("Poster: "):
-            current["poster"] = line[len("Poster: "):]
-            pm = re.search(r"pin (-?[\d.]+), (-?[\d.]+)", line)
-            if pm:
-                current["pin"] = (float(pm.group(1)), float(pm.group(2)))
-            continue
-        if current is not None and line.startswith("Deck: "):
-            current["deck"] = line[len("Deck: "):]
-    return stories, left_out, claims
-
-
-def wrap_text(draw, text, font, max_w):
+def wrap_text(draw, text, fnt, max_width):
     words = text.split()
     lines = []
-    line = ""
+    current = ""
     for word in words:
-        trial = word if not line else line + " " + word
-        if draw.textlength(trial, font=font) <= max_w:
-            line = trial
+        trial = (current + " " + word).strip()
+        if draw.textlength(trial, font=fnt) <= max_width:
+            current = trial
         else:
-            if line:
-                lines.append(line)
-            line = word
-    if line:
-        lines.append(line)
+            if current:
+                lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
     return lines
 
 
-def truncate(draw, text, font, max_w):
-    if draw.textlength(text, font=font) <= max_w:
-        return text
-    while text and draw.textlength(text, font=font) > max_w:
-        text = text[:-1]
-    cut = text.rfind(" ")
-    if cut > 0:
-        text = text[:cut]
-    while text and draw.textlength(text + "…", font=font) > max_w:
-        text = text[:-1]
-    return text + "…"
+def draw_centered(draw, cx, y, text, fnt, fill):
+    w = draw.textlength(text, font=fnt)
+    draw.text((cx - w / 2, y), text, font=fnt, fill=fill)
 
 
-def cap_lines(draw, lines, font, max_w, max_lines):
-    if len(lines) <= max_lines:
-        return lines
-    lines = lines[:max_lines]
-    while lines[-1] and draw.textlength(lines[-1] + "…", font=font) > max_w:
-        lines[-1] = lines[-1][:-1]
-    lines[-1] = lines[-1] + "…"
-    return lines
+# Simplified continent outlines (lon, lat). Coarse but geographically true.
+NORTH_AMERICA = [(-168, 66), (-150, 70), (-135, 69), (-125, 71), (-110, 68), (-95, 69), (-85, 66), (-80, 73), (-75, 62), (-65, 60), (-55, 52), (-60, 47), (-70, 44), (-75, 38), (-80, 32), (-81, 26), (-85, 30), (-90, 21), (-94, 17), (-97, 16), (-92, 14), (-87, 13), (-83, 9), (-79, 8), (-81, 13), (-86, 16), (-90, 21), (-97, 26), (-105, 22), (-110, 24), (-114, 30), (-120, 34), (-124, 42), (-124, 49), (-128, 54), (-135, 58), (-145, 60), (-155, 58), (-165, 60), (-168, 66)]
+GREENLAND = [(-58, 64), (-52, 60), (-43, 60), (-40, 64), (-32, 68), (-22, 70), (-25, 74), (-35, 76), (-50, 77), (-58, 76), (-62, 72), (-58, 64)]
+SOUTH_AMERICA = [(-79, 9), (-77, 7), (-72, 12), (-64, 10), (-59, 8), (-52, 5), (-50, 0), (-44, -3), (-35, -8), (-38, -15), (-41, -23), (-48, -27), (-53, -33), (-58, -38), (-65, -41), (-68, -47), (-70, -52), (-74, -54), (-73, -45), (-72, -35), (-70, -20), (-75, -15), (-80, -5), (-81, 0), (-79, 9)]
+AFRICA = [(-17, 15), (-15, 27), (-10, 31), (-5, 35), (0, 36), (10, 37), (15, 32), (20, 32), (25, 32), (30, 31), (34, 28), (37, 22), (40, 15), (43, 11), (48, 11), (51, 11), (48, 5), (44, -2), (40, -10), (36, -18), (33, -26), (28, -33), (20, -35), (16, -32), (12, -18), (9, -1), (9, 4), (4, 6), (-8, 5), (-13, 8), (-17, 12), (-17, 15)]
+EUROPE = [(-10, 36), (-9, 38), (-9, 43), (-4, 44), (-2, 47), (-1, 49), (2, 51), (5, 53), (8, 55), (8, 57), (10, 59), (6, 58), (5, 60), (10, 62), (14, 64), (18, 66), (22, 69), (27, 71), (32, 70), (40, 68), (44, 66), (42, 62), (40, 55), (35, 52), (30, 50), (28, 46), (26, 44), (23, 40), (22, 38), (19, 42), (15, 44), (12, 44), (8, 44), (6, 43), (3, 42), (0, 39), (-2, 37), (-6, 36), (-10, 36)]
+ASIA = [(30, 36), (35, 36), (40, 38), (44, 39), (48, 38), (50, 36), (53, 34), (56, 29), (58, 26), (61, 25), (64, 25), (67, 24), (70, 22), (73, 20), (76, 18), (80, 16), (84, 19), (88, 22), (91, 22), (94, 18), (97, 16), (100, 14), (102, 10), (104, 6), (106, 2), (108, 6), (110, 10), (113, 15), (116, 20), (119, 25), (121, 28), (124, 32), (127, 36), (129, 39), (132, 43), (136, 44), (140, 46), (142, 50), (145, 55), (150, 59), (155, 60), (160, 62), (165, 64), (170, 66), (175, 65), (178, 64), (172, 67), (165, 68), (158, 70), (150, 72), (142, 73), (134, 72), (126, 72), (118, 73), (110, 74), (102, 74), (94, 75), (86, 75), (78, 73), (70, 72), (62, 70), (54, 69), (46, 68), (40, 68), (35, 66), (30, 64), (30, 60), (32, 55), (35, 50), (38, 46), (40, 42), (38, 38), (34, 36), (30, 36)]
+AUSTRALIA = [(113, -22), (114, -28), (115, -33), (118, -35), (124, -33), (129, -32), (132, -32), (135, -35), (138, -35), (140, -38), (145, -38), (149, -37), (151, -34), (153, -32), (153, -27), (151, -24), (148, -20), (146, -19), (143, -15), (142, -11), (139, -15), (136, -12), (133, -12), (130, -13), (126, -14), (122, -17), (119, -20), (116, -21), (113, -22)]
+NEW_ZEALAND = [(167, -45), (170, -42), (174, -40), (177, -38), (175, -41), (172, -43), (168, -46), (167, -45)]
+
+CONTINENTS = [NORTH_AMERICA, GREENLAND, SOUTH_AMERICA, AFRICA, EUROPE, ASIA, AUSTRALIA, NEW_ZEALAND]
+
+# Map pin draw positions (lon, lat). Colliding cities are nudged so the
+# numbered pins stay readable; true locations live in STORIES.md.
+PINS = [
+    (56.5, 26.5), (51.5, 25.3), (35.5, 33.9), (54.0, 24.2), (49.0, 26.4),
+    (46.7, 24.7), (62.0, 29.0), (127.0, 37.5), (-16.6, 13.5), (-0.19, 5.6),
+    (28.19, -25.75), (-0.13, 51.51), (23.7, 38.0), (33.4, 35.2), (20.5, 44.8),
+    (-2.0, 51.0), (1.6, 51.9), (10.75, 59.91), (-21.94, 64.15), (-1.0, 50.6),
+    (18.07, 59.33), (-6.26, 53.35), (5.12, 52.09), (12.5, 41.9), (16.37, 48.21),
+    (13.8, 41.4), (-74.0, 40.7), (-78.52, -0.18), (153.03, -27.47),
+]
+
+# Eight feature cards: number, headline, detail line, source tag.
+FEATURE_CARDS = [
+    ("Pakistan mine: eight dead", "Eight hostages dead", "ANI"),
+    ("Barrow seeks third term in Gambia", "1,773 stations", "AP"),
+    ("Northern Cyprus votes today", "227,642 voters", "Anadolu"),
+    ("Serbia halts Israel arms exports", "Next government acts", "Al Jazeera"),
+    ("Greece tax site down after hack", "Tax site offline", "BBC"),
+    ("Doha Forum opens day two on trust", "Day two on trust", "QNA"),
+    ("Mangione says he is not a hero", "25-year term sought", "BBC"),
+    ("Record December rain floods South Korea", "52 flights cancelled", "Aju Press"),
+]
+
+# World Cup qualifiers table: team, score, venue (venue blank when unverified).
+QUALIFIERS_LEFT = [
+    ("ENGLAND", "3-0", "WEMBLEY"),
+    ("GHANA", "7-0", "RABAT"),
+    ("SOUTH AFRICA", "3-0", ""),
+    ("NORWAY", "7-0", "OSLO"),
+    ("ICELAND", "3-1", ""),
+    ("SWEDEN", "0-1", "STOCKHOLM"),
+]
+QUALIFIERS_RIGHT = [
+    ("ECUADOR", "2-1", "RABAT"),
+    ("IRELAND", "2-0", "DUBLIN"),
+    ("NETHERLANDS", "3-0", "UTRECHT"),
+    ("ITALY", "2-0", "TARANTO"),
+    ("AUSTRIA", "1-1", ""),
+]
+
+# Compact list: the remaining nine stories, headline plus source.
+ALSO_TODAY = [
+    "Kopylov stuns Adesanya 49-46 — MMA Junkie",
+    "Queensland heatwave, 46C in Birdsville — ABC",
+    "Hudson sings for the poor at the Vatican — AP",
+    "Two more die in Channel crossings — BBC",
+    "Coffins carried in UK march — Al Jazeera",
+    "Hezbollah launches political drive — BBC",
+    "Qatar calls for alliance to protect children online — QNA",
+    "Araghchi: only diplomacy can end US-Iran war — QNA",
+    "UK spy chief warns of Russian misinformation — Reuters",
+]
+
+MAP_W = 992
+MAP_H = 190
+MAP_LAT_TOP = 70
+MAP_LAT_SPAN = 108
 
 
-def draw_pill(draw, x, y, text, font, fill):
-    w = int(draw.textlength(text, font=font)) + GUTTER * 2
-    draw.rectangle([x, y, x + w, y + TICKER_H], fill=fill)
-    draw.text((x + GUTTER, y + (TICKER_H - CAPTION) // 2), text, font=font, fill="white")
-    return w
+def project(lon, lat):
+    x = (lon + 180) / 360 * MAP_W
+    y = (MAP_LAT_TOP - lat) / MAP_LAT_SPAN * MAP_H
+    return (x, y)
 
 
-def draw_pin(draw, x, y, num, font):
-    half = PIN // 2
-    draw.rectangle([x - half, y - half, x + half, y + half], fill="red")
-    w = draw.textlength(num, font=font)
-    draw.text((x - w // 2, y - CAPTION // 2), num, font=font, fill="white")
+def draw_tanker(draw, x, y_base, w, flame):
+    hull_top = y_base - 20
+    hull_bot = y_base + 8
+    draw.polygon([(x, hull_top), (x + w, hull_top), (x + w - 10, hull_bot), (x + 10, hull_bot)], fill=HULL)
+    draw.line([x + 4, hull_top + 4, x + w - 4, hull_top + 4], fill=GOLD, width=2)
+    deck_x = x + int(w * 0.55)
+    draw.rectangle([deck_x, hull_top - 16, deck_x + int(w * 0.28), hull_top], fill=(20, 28, 44))
+    fun_x = x + int(w * 0.28)
+    draw.rectangle([fun_x, hull_top - 14, fun_x + 9, hull_top], fill=(40, 40, 40))
+    if flame:
+        fx = deck_x + int(w * 0.14)
+        draw.polygon([(fx - 11, hull_top - 16), (fx + 11, hull_top - 16), (fx, hull_top - 44)], fill=FLAME)
+        draw.polygon([(fx - 6, hull_top - 16), (fx + 6, hull_top - 16), (fx, hull_top - 32)], fill=FLAME_IN)
+        draw.ellipse([fx - 7, hull_top - 56, fx + 7, hull_top - 42], fill=SMOKE)
+        draw.ellipse([fx + 3, hull_top - 70, fx + 17, hull_top - 56], fill=SMOKE)
 
 
-def scene_kind(title):
-    low = title.lower()
-    if "tanker" in low or "fire" in low or "burn" in low:
-        return "fire"
-    if "vote" in low or "poll" in low or "election" in low:
-        return "vote"
-    if "flood" in low or "storm" in low or "rain" in low:
-        return "storm"
-    if "market" in low or "jobs" in low or "stocks" in low or "gdp" in low:
-        return "chart"
-    if "missile" in low or "strike" in low or "attack" in low:
-        return "skyline"
-    return "globe"
+def render():
+    img = Image.new("RGB", (WIDTH, HEIGHT), PAPER)
+    draw = ImageDraw.Draw(img)
 
+    f_title = font(FONT_BOLD, 34)
+    f_date = font(FONT_BOLD, 22)
+    f_ticker = font(FONT_BOLD, 20)
+    f_hero = font(FONT_BOLD, 30)
+    f_deck = font(FONT_REG, 20)
+    f_section = font(FONT_BOLD, 22)
+    f_card_head = font(FONT_BOLD, 20)
+    f_card_detail = font(FONT_REG, 20)
+    f_source = font(FONT_BOLD, 20)
+    f_row = font(FONT_BOLD, 20)
+    f_row_reg = font(FONT_REG, 20)
+    f_pin = font(FONT_BOLD, 11)
+    f_chip = font(FONT_BOLD, 14)
+    f_footer = font(FONT_REG, 20)
 
-def draw_scene(draw, x, y, w, h, kind):
-    if kind == "fire":
-        draw.rectangle([x, y, x + w, y + h], fill="black")
-        sea_h = h // 3
-        draw.rectangle([x, y + h - sea_h, x + w, y + h], fill="navy")
-        hull_w = w // 2
-        hull_h = h // 5
-        hx = x + w // 4
-        hy = y + h - sea_h - hull_h // 2
-        draw.rectangle([hx, hy, hx + hull_w, hy + hull_h], fill="dimgray")
-        draw.rectangle([hx + hull_w // 3, hy - hull_h, hx + hull_w // 3 + hull_w // 6, hy], fill="dimgray")
-        for i in range(3):
-            fx = hx + hull_w // 6 + i * hull_w // 3
-            fy = hy - hull_h // 2
-            draw.polygon(
-                [(fx, fy), (fx + hull_w // 12, fy - h // 3), (fx + hull_w // 6, fy)],
-                fill="darkorange",
-            )
-            draw.polygon(
-                [(fx + hull_w // 24, fy), (fx + hull_w // 12, fy - h // 4), (fx + hull_w // 8, fy)],
-                fill="gold",
-            )
-        draw.ellipse([x + w - w // 6, y + h // 8, x + w - w // 12, y + h // 4], fill="gray")
-        draw.ellipse([x + w // 8, y + h // 6, x + w // 5, y + h // 3], fill="gray")
-    elif kind == "vote":
-        draw.rectangle([x, y, x + w, y + h], fill="lightsteelblue")
-        box_w = w // 3
-        box_h = h // 2
-        bx = x + w // 2 - box_w // 2
-        by = y + h // 2 - box_h // 4
-        draw.rectangle([bx, by, bx + box_w, by + box_h], fill="navy")
-        draw.rectangle([bx + box_w // 4, by - BAR, bx + box_w * 3 // 4, by + BAR], fill="navy")
-        draw.polygon(
-            [(bx + box_w // 2 - box_w // 8, by - h // 4), (bx + box_w // 2, by - h // 3), (bx + box_w // 2 + box_w // 8, by - h // 4)],
-            fill="white",
-        )
-        for i in range(3):
-            px = x + w // 6 + i * w // 4
-            draw.ellipse([px, y + h - h // 3, px + w // 12, y + h - h // 6], fill="darkslategray")
-            draw.rectangle([px, y + h - h // 6, px + w // 12, y + h], fill="darkslategray")
-    elif kind == "storm":
-        draw.rectangle([x, y, x + w, y + h], fill="steelblue")
-        for i in range(3):
-            tx = x + w // 6 + i * w // 3
-            draw.polygon(
-                [(tx, y + h // 2), (tx + w // 12, y + h // 3), (tx + w // 6, y + h // 2)],
-                fill="white",
-            )
-            draw.rectangle([tx, y + h // 2, tx + w // 6, y + h * 2 // 3], fill="lightsteelblue")
-        draw.rectangle([x, y + h * 2 // 3, x + w, y + h], fill="navy")
-        draw.ellipse([x + w // 8, y + h // 8, x + w // 4, y + h // 4], fill="gray")
-        draw.ellipse([x + w * 3 // 4, y + h // 6, x + w * 7 // 8, y + h // 3], fill="gray")
-    elif kind == "chart":
-        draw.rectangle([x, y, x + w, y + h], fill="white")
-        base = y + h * 3 // 4
-        draw.line([(x + w // 8, base), (x + w * 7 // 8, base)], fill="black", width=3)
-        draw.line([(x + w // 8, y + h // 6), (x + w // 8, base)], fill="black", width=3)
-        bars = [h // 3, h // 2, h // 4, h * 2 // 3]
-        cols = ["darkgreen", "darkred", "darkgreen", "darkred"]
-        for i in range(4):
-            bx = x + w // 5 + i * w // 6
-            bh = bars[i]
-            draw.rectangle([bx, base - bh, bx + w // 12, base], fill=cols[i])
-        draw.line(
-            [(x + w // 8, y + h // 2), (x + w // 3, y + h // 3), (x + w // 2, y + h // 2), (x + w * 2 // 3, y + h // 4), (x + w * 7 // 8, y + h // 3)],
-            fill="darkred",
-            width=3,
-        )
-    elif kind == "skyline":
-        draw.rectangle([x, y, x + w, y + h], fill="lightblue")
-        sun_cx = x + w // 2
-        sun_cy = y + h // 4
-        draw.ellipse([sun_cx - MARGIN, sun_cy - MARGIN, sun_cx + MARGIN, sun_cy + MARGIN], fill="gold")
-        heights = [h * 2 // 3, h // 2, h * 3 // 4]
-        cols = ["navy", "dimgray", "darkslategray"]
-        bw = w // 3
-        for i in range(3):
-            bx = x + i * bw
-            bh = heights[i]
-            draw.rectangle([bx, y + h - bh, bx + bw - GUTTER, y + h], fill=cols[i])
-        draw.rectangle([x, y + h - MARGIN, x + w, y + h], fill="darkslategray")
-    else:
-        draw.rectangle([x, y, x + w, y + h], fill="lightsteelblue")
-        cx = x + w // 2
-        cy = y + h // 2
-        r = h // 3
-        draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill="steelblue")
-        draw.ellipse([cx - r, cy - r // 3, cx + r, cy + r // 3], fill="navy")
-        draw.line([(cx - r, cy), (cx + r, cy)], fill="white", width=3)
-        draw.line([(cx, cy - r), (cx, cy + r)], fill="white", width=3)
-        draw.ellipse([cx + r // 2, cy - r // 2, cx + r // 2 + BAR, cy - r // 2 + BAR], fill="red")
+    # Masthead.
+    draw.rectangle([0, 0, WIDTH, 58], fill=INK)
+    draw.text((16, 12), "THE WORLD TODAY", font=f_title, fill=PAPER)
+    date_text = "SUNDAY, 6 DECEMBER 2026"
+    draw.text((WIDTH - 16 - draw.textlength(date_text, font=f_date), 18), date_text, font=f_date, fill=GOLD)
+
+    # Ticker.
+    draw.rectangle([0, 58, WIDTH, 84], fill=RED)
+    draw.text((16, 61), "FIVE TANKERS BURN IN HORMUZ \u2022 DOHA FORUM DAY TWO \u2022 GAMBIA VOTES", font=f_ticker, fill=PAPER)
+
+    # Hero band: headline and deck on the left, tanker scene on the right.
+    draw.rectangle([0, 84, WIDTH, 234], fill=NAVY)
+    draw.text((16, 92), "FIVE TANKERS BURN", font=f_hero, fill=PAPER)
+    draw.text((16, 124), "IN THE STRAIT OF HORMUZ", font=f_hero, fill=PAPER)
+    deck_lines = wrap_text(draw, "IRGC says fires broke out in unauthorised ship-to-ship transfers. AP could not verify the claim.", f_deck, 560)
+    y = 158
+    for line in deck_lines:
+        draw.text((16, y), line, font=f_deck, fill=DECK)
+        y += 22
+    draw.rectangle([16, 204, 92, 230], fill=RED)
+    draw_centered(draw, 54, 207, "CLAIM", f_source, PAPER)
+    draw.text((104, 206), "AL JAZEERA", font=f_source, fill=GOLD)
+    draw.rectangle([592, 168, WIDTH, 234], fill=SEA)
+    draw.line([592, 168, WIDTH, 168], fill=(120, 170, 210), width=2)
+    tanker_xs = [606, 690, 774, 858, 938]
+    tanker_flames = [True, False, True, True, False]
+    for tx, fl in zip(tanker_xs, tanker_flames):
+        draw_tanker(draw, tx, 222, 70, fl)
+
+    # Map band, drawn on its own layer so the world clips cleanly.
+    draw.line([0, 234, WIDTH, 234], fill=CARD_LINE, width=1)
+    draw.text((16, 240), "WORLD MAP \u2014 NUMBERED STORIES", font=f_section, fill=INK)
+    map_img = Image.new("RGB", (MAP_W, MAP_H), PAPER)
+    mdraw = ImageDraw.Draw(map_img)
+    for poly in CONTINENTS:
+        pts = [project(lon, lat) for lon, lat in poly]
+        mdraw.polygon(pts, fill=LIGHT, outline=LINE)
+    for i, (lon, lat) in enumerate(PINS, 1):
+        cx, cy = project(lon, lat)
+        mdraw.ellipse([cx - 7, cy - 7, cx + 7, cy + 7], fill=RED, outline=PAPER, width=2)
+        draw_centered(mdraw, cx, cy - 6, str(i), f_pin, PAPER)
+    img.paste(map_img, (16, 266))
+    draw.line([0, 458, WIDTH, 458], fill=CARD_LINE, width=1)
+
+    # Feature cards: eight modular cards, four per row.
+    draw.text((16, 464), "TOP STORIES", font=f_section, fill=INK)
+    for idx, (headline, detail, source) in enumerate(FEATURE_CARDS):
+        col = idx % 4
+        row = idx // 4
+        x0 = 16 + col * 252
+        y0 = 490 + row * 98
+        draw.rectangle([x0, y0, x0 + 242, y0 + 92], outline=CARD_LINE, width=1)
+        draw.ellipse([x0 + 3, y0 + 4, x0 + 25, y0 + 26], fill=RED)
+        draw_centered(draw, x0 + 14, y0 + 7, str(idx + 1), f_chip, PAPER)
+        draw.text((x0 + 242 - 10 - draw.textlength(source, font=f_source), y0 + 6), source, font=f_source, fill=RED)
+        head_lines = wrap_text(draw, headline, f_card_head, 222)
+        hy = y0 + 30
+        for line in head_lines[:2]:
+            draw.text((x0 + 10, hy), line, font=f_card_head, fill=INK)
+            hy += 21
+        draw.text((x0 + 10, y0 + 72), detail, font=f_card_detail, fill=GRAY)
+
+    # World Cup qualifiers table.
+    draw.text((16, 682), "WORLD CUP QUALIFIERS \u2014 Reuters / AP / FIFA", font=f_section, fill=INK)
+    for col_x, rows in ((16, QUALIFIERS_LEFT), (520, QUALIFIERS_RIGHT)):
+        ry = 704
+        for team, score, venue in rows:
+            draw.text((col_x, ry), team, font=f_row, fill=INK)
+            rest = " " + score
+            if venue:
+                rest += " \u2022 " + venue
+            draw.text((col_x + draw.textlength(team, font=f_row), ry), rest, font=f_row_reg, fill=INK)
+            ry += 19
+
+    # Compact list: the remaining nine stories, three columns.
+    draw.text((16, 824), "ALSO TODAY", font=f_section, fill=INK)
+    for idx, item in enumerate(ALSO_TODAY):
+        col = idx % 3
+        row = idx // 3
+        x0 = 16 + col * 334
+        y0 = 844 + row * 36
+        lines = wrap_text(draw, item, f_deck, 322)
+        ly = y0
+        for line in lines[:2]:
+            draw.text((x0, ly), line, font=f_deck, fill=INK)
+            ly += 19
+
+    # Date check footer.
+    draw.rectangle([0, 956, WIDTH, HEIGHT], fill=INK)
+    draw.text((16, 960), "DATE CHECK", font=f_section, fill=GOLD)
+    draw.text((16, 980), "Every story on this page was first reported on 6 December 2026.", font=f_footer, fill=PAPER)
+    draw.text((16, 1000), "Left-out items are dated 5 December or earlier. 29 stories, 7 regions.", font=f_footer, fill=PAPER)
+
+    return img
 
 
 def main():
-    here = Path(__file__).resolve().parent
-    stories, left_out, claims = parse_stories(here / "STORIES.md")
-    regions = sorted({s["region"] for s in stories})
-    pictured = [s for s in stories if s["poster"]]
-    continents = sorted({REGION_CONTINENT[s["region"]] for s in stories})
-    if claims is None:
-        raise ValueError("header claims not found in STORIES.md")
-    if len(stories) != claims[0] or len(regions) != claims[1]:
-        raise ValueError("header claims do not match parsed stories")
-    if len(continents) != claims[2]:
-        raise ValueError("header continent claim does not match parsed stories")
-    if len(pictured) < COLS * ROWS + 1:
-        raise ValueError("not enough pictured stories for the grid")
-    for s in pictured:
-        if s["pin"] is None:
-            raise ValueError("pictured story without map pin")
-
-    img = Image.new("RGB", (W, W), "white")
-    draw = ImageDraw.Draw(img)
-    font_hero = load_font(True, HERO_HEADLINE)
-    font_deck = load_font(False, HERO_DECK)
-    font_grid = load_font(True, GRID_HEADLINE)
-    font_caption = load_font(True, CAPTION)
-    font_map = load_font(True, MAP_LABEL)
-    font_foot = load_font(True, FOOTER_TEXT)
-
-    edition_date = stories[0]["date"]
-    counts = str(len(stories)) + " STORIES · " + str(len(regions)) + " REGIONS · " + str(len(continents)) + " CONTINENTS"
-
-    # Masthead
-    draw.rectangle([0, 0, W, MASTHEAD_H], fill="black")
-    draw.text((MARGIN, MARGIN // 3), "THE WORLD IN ONE DAY", font=font_hero, fill="white")
-    draw.text((MARGIN, MASTHEAD_H - CAPTION - MARGIN // 3), counts, font=font_caption, fill="gold")
-    day_text = "SUNDAY, " + edition_date.upper()
-    day_w = draw.textlength(day_text, font=font_deck)
-    draw.text((W - MARGIN - day_w, (MASTHEAD_H - HERO_DECK) // 2), day_text, font=font_deck, fill="gold")
-
-    # Ticker
-    tick_y = MASTHEAD_H
-    draw.rectangle([0, tick_y, W, tick_y + TICKER_H], fill="darkred")
-    tick_text = " • ".join(s["title"] for s in stories[:3]).upper()
-    tick_text = truncate(draw, tick_text, font_caption, W - MARGIN * 2)
-    draw.text((MARGIN, tick_y + (TICKER_H - CAPTION) // 2), tick_text, font=font_caption, fill="white")
-
-    # Map band
-    map_y = MASTHEAD_H + TICKER_H
-    map_x = MARGIN
-    map_w = W - MARGIN * 2
-    draw.rectangle([map_x, map_y, map_x + map_w, map_y + MAP_H], fill="lightsteelblue")
-    draw.text((map_x + GUTTER, map_y + GUTTER), "WHERE IT HAPPENED", font=font_map, fill="navy")
-    for i in range(5):
-        lon = -180 + i * 90
-        gx = map_x + (lon + 180) * map_w // 360
-        draw.line([(gx, map_y), (gx, map_y + MAP_H)], fill="white", width=1)
-        lat = -60 + i * 30
-        gy = map_y + (90 - lat) * MAP_H // 180
-        draw.line([(map_x, gy), (map_x + map_w, gy)], fill="white", width=1)
-    placed = []
-    label_w = int(draw.textlength("WHERE IT HAPPENED", font=font_map)) + GUTTER * 2
-    zone = (map_x, map_y, map_x + label_w, map_y + MAP_LABEL + GUTTER)
-    steps = [
-        (0, 0), (1, 0), (-1, 0), (0, 1), (0, -1),
-        (1, 1), (-1, 1), (1, -1), (-1, -1),
-        (2, 0), (-2, 0), (0, 2), (0, -2),
-        (2, 1), (-2, 1), (2, -1), (-2, -1),
-        (1, 2), (-1, 2),
-    ]
-    for s in pictured:
-        lon, lat = s["pin"]
-        base_x = map_x + (lon + 180) * map_w // 360
-        base_y = map_y + (90 - lat) * MAP_H // 180
-        px = base_x
-        py = base_y
-        for sx, sy in steps:
-            cand_x = base_x + sx * PIN
-            cand_y = base_y + sy * PIN
-            cand_x = max(map_x + PIN // 2, min(cand_x, map_x + map_w - PIN // 2))
-            cand_y = max(map_y + PIN // 2, min(cand_y, map_y + MAP_H - PIN // 2))
-            half = PIN // 2
-            in_zone = (
-                cand_x + half > zone[0]
-                and cand_x - half < zone[2]
-                and cand_y + half > zone[1]
-                and cand_y - half < zone[3]
-            )
-            clash = any(
-                abs(cand_x - qx) < PIN and abs(cand_y - qy) < PIN
-                for qx, qy in placed
-            )
-            if not in_zone and not clash:
-                px = cand_x
-                py = cand_y
-                break
-            px = cand_x
-            py = cand_y
-        placed.append((px, py))
-        draw_pin(draw, px, py, str(s["n"]), font_caption)
-
-    # Hero
-    hero = pictured[0]
-    hero_y = map_y + MAP_H
-    hero_x = MARGIN
-    hero_w = W - MARGIN * 2
-    ill_w = hero_w * 2 // 3
-    draw_scene(draw, hero_x, hero_y, ill_w, HERO_H, scene_kind(hero["title"]))
-    tag = "TOP STORY"
-    tag_w = int(draw.textlength(tag, font=font_caption)) + GUTTER * 2
-    draw.rectangle([hero_x, hero_y, hero_x + tag_w, hero_y + TICKER_H], fill="red")
-    draw.text((hero_x + GUTTER, hero_y + (TICKER_H - CAPTION) // 2), tag, font=font_caption, fill="white")
-    tx = hero_x + ill_w + GUTTER
-    tw = hero_w - ill_w - GUTTER
-    ty = hero_y + GUTTER
-    pill_fill = "green" if hero["status"] == "TODAY" else "darkorange"
-    draw_pill(draw, tx, ty, hero["status"], font_caption, pill_fill)
-    ty = ty + TICKER_H + GUTTER
-    hlines = cap_lines(draw, wrap_text(draw, hero["title"], font_hero, tw), font_hero, tw, 3)
-    for line in hlines:
-        draw.text((tx, ty), line, font=font_hero, fill="black")
-        ty = ty + HERO_HEADLINE
-    ty = ty + GUTTER
-    if hero["deck"]:
-        dlines = cap_lines(draw, wrap_text(draw, hero["deck"], font_deck, tw), font_deck, tw, 3)
-        for line in dlines:
-            draw.text((tx, ty), line, font=font_deck, fill="black")
-            ty = ty + HERO_DECK
-    draw.text((tx, hero_y + HERO_H - CAPTION - GUTTER), hero["source"] + " — " + hero["date"], font=font_caption, fill="dimgray")
-
-    # Grid: 12 pictured stories after the hero
-    also_y = W - FOOTER_H - ALSO_H
-    grid_y = hero_y + HERO_H
-    grid_bottom = also_y - GUTTER
-    col_w = (W - MARGIN * 2 - (COLS - 1) * GUTTER) // COLS
-    row_h = (grid_bottom - grid_y - (ROWS - 1) * GUTTER) // ROWS
-    grid_stories = pictured[1:]
-    for idx, s in enumerate(grid_stories):
-        col = idx % COLS
-        row = idx // COLS
-        x = MARGIN + col * (col_w + GUTTER)
-        y = grid_y + row * (row_h + GUTTER)
-        draw.rectangle([x, y, x + col_w, y + row_h], outline="lightgray", width=1)
-        draw.rectangle([x, y, x + col_w, y + BAR], fill=REGION_COLORS[s["region"]])
-        draw.rectangle([x, y + BAR, x + PIN, y + BAR + PIN], fill="red")
-        num = str(s["n"])
-        nw = draw.textlength(num, font=font_caption)
-        draw.text((x + (PIN - nw) // 2, y + BAR + (PIN - CAPTION) // 2), num, font=font_caption, fill="white")
-        head_x = x + PIN + GUTTER
-        head_w = col_w - PIN - GUTTER * 2
-        hlines = cap_lines(draw, wrap_text(draw, s["title"], font_grid, head_w), font_grid, head_w, 2)
-        hy = y + BAR
-        for line in hlines:
-            draw.text((head_x, hy), line, font=font_grid, fill="black")
-            hy = hy + GRID_HEADLINE
-        draw.text((x + GUTTER, y + row_h - CAPTION - GUTTER), s["source"], font=font_caption, fill="dimgray")
-
-    # Also-on strip: every story not pictured
-    also_items = [s for s in stories if not s["poster"]]
-    also_text = "ALSO ON: " + " • ".join(s["title"] for s in also_items)
-    alines = wrap_text(draw, also_text, font_caption, W - MARGIN * 2)
-    for li, line in enumerate(alines[:2]):
-        draw.text((MARGIN, also_y + li * CAPTION), line, font=font_caption, fill="black")
-
-    # Footer: date check plus left-out items, topic and date only
-    foot_y = W - FOOTER_H
-    draw.rectangle([0, foot_y, W, W], fill="black")
-    foot_text = "DATE CHECK — Every story 6 December 2026 • LEFT OUT: " + " • ".join(left_out)
-    foot_text = truncate(draw, foot_text, font_foot, W - MARGIN * 2)
-    draw.text((MARGIN, foot_y + (FOOTER_H - FOOTER_TEXT) // 2), foot_text, font=font_foot, fill="white")
-
-    out_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
-    out_dir.mkdir(parents=True, exist_ok=True)
-    img.save(out_dir / "entry.png")
+    img = render()
+    img.save("entry.png")
+    print("wrote entry.png")
 
 
 if __name__ == "__main__":

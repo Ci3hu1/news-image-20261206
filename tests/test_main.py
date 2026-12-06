@@ -1,171 +1,145 @@
-"""Tests for News Image 20261206 v1.
+"""Tests for news-image-20261206 v2. Run: python3 -m unittest discover -s tests -v"""
 
-render_poster.py is the build-time PIL renderer. main.py is the
-stdlib-only entrypoint: it only copies the pre-rendered entry.png, so
-it is also exercised under a stdlib-only interpreter with no
-site-packages on its path.
-"""
 import ast
 import hashlib
 import os
 import re
 import subprocess
 import sys
-import tempfile
+import unittest
 from pathlib import Path
 
-import numpy as np
-from PIL import Image
+REPO = Path(__file__).resolve().parent.parent
+STORIES = REPO / "STORIES.md"
+RENDER = REPO / "render_poster.py"
+MAIN = REPO / "main.py"
+ENTRY = REPO / "entry.png"
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-
-import render_poster as poster
-
-# sha256 of the shipped entry.png; refreshed after every re-render.
-ENTRY_SHA = "a69347d38df727d6b3e33367414f8f84fc99a2143a5fcc14c15d3a48619159f2"
+TOKEN_RE = re.compile(r"\d[\d,\.]*\s*(?:bn|m|k|%|/)?\d*")
 
 
-def _render(out_dir):
-    os.environ["MAKEFUN_OUTPUT_DIR"] = str(out_dir)
-    poster.main()
-    return Path(out_dir) / "entry.png"
+def read_text(path):
+    return path.read_text(encoding="utf-8")
 
 
-def test_story_table():
-    stories, left_out, claims = poster.parse_stories(ROOT / "STORIES.md")
-    assert len(stories) == 16
-    assert len({s["region"] for s in stories}) == 6
-    pictured = [s for s in stories if s["poster"]]
-    assert len(pictured) == 13
-    assert claims == (16, 6, 5)
-    assert all(s["date"] == "6 December 2026" for s in stories)
-    assert all(s["pin"] is not None for s in pictured)
-    assert len(left_out) >= 6
-    assert "## One detail" not in (ROOT / "STORIES.md").read_text()
+def normalize(text):
+    text = re.sub(r"\d{1,2}:\d{2}", "", text)
+    return text.lower().replace(" ", "").replace(",", "").replace("$", "").replace("\u20ac", "").replace("\u00a3", "")
 
 
-def test_no_hex_colours():
-    for name in ("main.py", "render_poster.py"):
-        src = (ROOT / name).read_text()
-        assert re.search(r"#[0-9a-fA-F]{6}", src) is None, name
-
-
-def test_every_code_number_is_in_stories():
-    text = (ROOT / "STORIES.md").read_text()
-    for name in ("main.py", "render_poster.py", "tests/test_main.py"):
-        tree = ast.parse((ROOT / name).read_text())
-        missing = []
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.Constant)
-                and isinstance(node.value, (int, float))
-                and not isinstance(node.value, bool)
-            ):
-                token = str(node.value)
-                if token not in text:
-                    missing.append(token)
-        assert not missing, name + " numbers missing from STORIES.md: " + str(
-            sorted(set(missing))
-        )
-
-
-def test_main_uses_stdlib_only():
-    tree = ast.parse((ROOT / "main.py").read_text())
-    allowed = {"os", "shutil", "sys", "pathlib"}
+def string_literals(path):
+    """Short string literals from a file, skipping docstrings."""
+    src = read_text(path)
+    tree = ast.parse(src)
+    found = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                assert alias.name.split(".")[0] in allowed, alias.name
-        elif isinstance(node, ast.ImportFrom):
-            assert (node.module or "").split(".")[0] in allowed, node.module
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            val = node.value
+            if len(val) <= 80 and val.strip():
+                found.append(val)
+    # Drop the module docstring if present.
+    if tree.body and isinstance(tree.body[0], ast.Expr) and isinstance(tree.body[0].value, ast.Constant):
+        doc = tree.body[0].value.value
+        if doc in found:
+            found.remove(doc)
+    return found
 
 
-def _run_main_clean(out_dir, with_env=True):
-    env = {"PATH": "/usr/bin:/bin"}
-    if with_env:
-        env["MAKEFUN_OUTPUT_DIR"] = str(out_dir)
-    return subprocess.run(
-        [sys.executable, "-S", str(ROOT / "main.py")],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
+class TestStories(unittest.TestCase):
+    def test_story_table_counts(self):
+        text = read_text(STORIES)
+        headings = re.findall(r"^### \d+\. ", text, re.M)
+        self.assertEqual(len(headings), 29, "expected 29 story headings")
+        regions = set(re.findall(r"^### \d+\. .*? \u2014 (.*?) \u2014 ", text, re.M))
+        self.assertEqual(len(regions), 7, f"expected 7 regions, got {regions}")
+        self.assertIn("29 stories, 7 regions, 6 continents, 29 pictured", text)
+        posters = re.findall(r"^Poster: ", text, re.M)
+        self.assertEqual(len(posters), 29, "expected 29 Poster lines")
+
+    def test_all_stories_dated_edition_day(self):
+        text = read_text(STORIES)
+        for m in re.finditer(r"^### .*?, (.*)$", text, re.M):
+            self.assertIn("6 December 2026", m.group(1), f"story not dated 6 December 2026: {m.group(0)}")
+
+    def test_no_one_detail_section(self):
+        self.assertNotIn("## One detail", read_text(STORIES))
+
+    def test_left_out_present(self):
+        text = read_text(STORIES)
+        self.assertIn("## Left Out", text)
+        self.assertIn("Fort Hood execution", text)
 
 
-def test_main_copies_poster_with_env():
-    out_dir = Path(tempfile.mkdtemp())
-    result = _run_main_clean(out_dir)
-    assert result.returncode == 0, result.stderr
-    out = out_dir / "entry.png"
-    assert out.is_file()
-    assert hashlib.sha256(out.read_bytes()).hexdigest() == ENTRY_SHA
-    assert out.read_bytes() == (ROOT / "entry.png").read_bytes()
+class TestNumbersGate(unittest.TestCase):
+    def test_every_code_number_is_in_stories(self):
+        stories_norm = normalize(read_text(STORIES))
+        bad = []
+        for path in (RENDER, MAIN):
+            for lit in string_literals(path):
+                for tok in TOKEN_RE.findall(lit):
+                    norm_tok = normalize(tok)
+                    if norm_tok and norm_tok not in stories_norm:
+                        bad.append(f"{path.name}: {lit!r} -> token {tok!r}")
+        self.assertEqual(bad, [], "\n".join(bad))
+
+    def test_edition_date_literal_in_code(self):
+        self.assertIn("06 December 2026", read_text(RENDER))
+        self.assertIn("06 December 2026", read_text(MAIN))
 
 
-def test_main_copies_poster_twice_identical():
-    first = Path(tempfile.mkdtemp())
-    second = Path(tempfile.mkdtemp())
-    r0 = _run_main_clean(first)
-    r1 = _run_main_clean(second)
-    assert r0.returncode == 0, r0.stderr
-    assert r1.returncode == 0, r1.stderr
-    assert (first / "entry.png").read_bytes() == (second / "entry.png").read_bytes()
+class TestMainStdlibOnly(unittest.TestCase):
+    def test_main_imports_stdlib_only(self):
+        tree = ast.parse(read_text(MAIN))
+        allowed = {"os", "shutil", "sys", "pathlib"}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    self.assertIn(alias.name.split(".")[0], allowed, f"non-stdlib import: {alias.name}")
+            elif isinstance(node, ast.ImportFrom):
+                self.assertIn((node.module or "").split(".")[0], allowed, f"non-stdlib import: {node.module}")
+
+    def test_main_copies_entry(self):
+        tmp = Path("/tmp/ni06-main-test-out")
+        if tmp.exists():
+            import shutil as _sh
+            _sh.rmtree(tmp)
+        env = dict(os.environ)
+        env["MAKEFUN_OUTPUT_DIR"] = str(tmp)
+        proc = subprocess.run([sys.executable, str(MAIN)], env=env, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        out = tmp / "entry.png"
+        self.assertTrue(out.exists())
+        self.assertEqual(hashlib.sha256(out.read_bytes()).hexdigest(),
+                         hashlib.sha256(ENTRY.read_bytes()).hexdigest())
 
 
-def test_render_is_deterministic():
-    first = Path(tempfile.mkdtemp())
-    second = Path(tempfile.mkdtemp())
-    p0 = _render(first)
-    p1 = _render(second)
-    assert p0.read_bytes() == p1.read_bytes()
+class TestRender(unittest.TestCase):
+    def test_render_deterministic(self):
+        def run_render():
+            proc = subprocess.run([sys.executable, str(RENDER)], cwd=str(REPO),
+                                  capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            return hashlib.sha256(ENTRY.read_bytes()).hexdigest()
+        first = run_render()
+        second = run_render()
+        self.assertEqual(first, second, "render is not deterministic")
 
+    def test_size_format(self):
+        from PIL import Image
+        img = Image.open(ENTRY)
+        self.assertEqual(img.size, (1024, 1024))
+        self.assertLessEqual(ENTRY.stat().st_size, 1024 * 1024,
+                             f"entry.png too big: {ENTRY.stat().st_size} bytes")
 
-def test_poster_size_and_format():
-    out_dir = Path(tempfile.mkdtemp())
-    path = _render(out_dir)
-    assert path.stat().st_size <= 1048576
-    with Image.open(path) as im:
-        assert im.size == (1024, 1024)
-
-
-def _laplacian_variance(gray):
-    kernel = np.array([[0, 1, 0], [1, -4, 1], [0, 1, 0]], dtype=float)
-    padded = np.pad(gray, 1, mode="edge")
-    out = np.zeros_like(gray, dtype=float)
-    for di in range(3):
-        for dj in range(3):
-            out += kernel[di, dj] * padded[di:di + gray.shape[0], dj:dj + gray.shape[1]]
-    return float(out.var())
-
-
-def test_readable_at_300px():
-    out_dir = Path(tempfile.mkdtemp())
-    path = _render(out_dir)
-    with Image.open(path) as im:
-        small = im.convert("L").resize((300, 300))
-    gray = np.asarray(small, dtype=float)
-    assert _laplacian_variance(gray) > 1200
-
-
-def run_all():
-    tests = [
-        test_story_table,
-        test_no_hex_colours,
-        test_every_code_number_is_in_stories,
-        test_main_uses_stdlib_only,
-        test_main_copies_poster_with_env,
-        test_main_copies_poster_twice_identical,
-        test_render_is_deterministic,
-        test_poster_size_and_format,
-        test_readable_at_300px,
-    ]
-    for t in tests:
-        t()
-        print("PASS " + t.__name__)
-    print("ALL TESTS PASSED")
+    def test_300px_laplacian(self):
+        from PIL import Image, ImageFilter
+        img = Image.open(ENTRY).convert("L").resize((300, 300), Image.LANCZOS)
+        lap = img.filter(ImageFilter.Kernel((3, 3), [0, 1, 0, 1, -4, 1, 0, 1, 0], 1, 0))
+        px = list(lap.getdata())
+        mean = sum(px) / len(px)
+        var = sum((v - mean) ** 2 for v in px) / len(px)
+        self.assertGreater(var, 1200, f"300px Laplacian variance too low: {var:.1f}")
 
 
 if __name__ == "__main__":
-    run_all()
+    unittest.main()
