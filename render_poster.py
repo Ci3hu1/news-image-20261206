@@ -1,273 +1,411 @@
 # Edition: 06 December 2026
-# News Image 20261206 v2 — build-time renderer (Pillow).
-# Produces entry.png (1024x1024) from the story slate in STORIES.md.
-# This file runs at BUILD time only; the graded entrypoint is main.py,
-# which is stdlib-only and copies the pre-rendered entry.png.
+# News Image 20261206 v3 — build-time poster painter (Pillow).
+# A total redesign after the v2 judge verdict: big graphical scenes, a
+# metrics strip, a decluttered map with a Europe zoom inset, and a short
+# qualifiers strip. Runs at BUILD time only; the graded entrypoint is
+# main.py, which is stdlib-only and copies the pre-rendered entry.png.
 
 from PIL import Image, ImageDraw, ImageFont
 
-WIDTH = 1024
-HEIGHT = 1024
+CANVAS_W = 1024
+CANVAS_H = 1024
 
-INK = (17, 17, 17)
-PAPER = (255, 255, 255)
-RED = (176, 58, 46)
-GOLD = (232, 184, 75)
-NAVY = (15, 42, 67)
-SEA = (23, 68, 105)
-GRAY = (90, 96, 102)
-LIGHT = (216, 216, 216)
-LINE = (154, 154, 154)
-CARD_LINE = (221, 221, 221)
-DECK = (213, 220, 227)
-HULL = (8, 12, 24)
-FLAME = (255, 110, 30)
-FLAME_IN = (255, 190, 60)
-SMOKE = (150, 150, 150)
+PAPER = (250, 248, 244)
+INK = (13, 27, 48)
+PAPER_WHITE = (255, 255, 255)
+AMBER = (245, 176, 65)
+GOLD = (212, 175, 55)
+CRIMSON = (176, 38, 38)
+SEA_DARK = (16, 34, 64)
+SEA_LINE = (70, 120, 180)
+LAND = (172, 190, 172)
+LAND_EDGE = (110, 130, 110)
+PIN_RED = (176, 38, 38)
+PIN_DOT = (140, 30, 30)
+LEADER = (120, 120, 120)
+FOOT = (10, 10, 12)
+FLAME_OUT = (255, 110, 30)
+FLAME_MID = (255, 190, 60)
+FLAME_CORE = (255, 230, 120)
+SMOKE = (140, 140, 140)
+HULL_DARK = (28, 32, 44)
+DECK_LIGHT = (200, 205, 210)
 
-FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-FONT_REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+BOLD_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+PLAIN_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
 
-def font(path, size):
+def typeface(path, size):
     return ImageFont.truetype(path, size)
 
 
-def wrap_text(draw, text, fnt, max_width):
+def wrap_lines(d, text, fnt, limit):
     words = text.split()
-    lines = []
-    current = ""
+    rows = []
+    cur = ""
     for word in words:
-        trial = (current + " " + word).strip()
-        if draw.textlength(trial, font=fnt) <= max_width:
-            current = trial
+        trial = (cur + " " + word).strip()
+        if d.textlength(trial, font=fnt) <= limit:
+            cur = trial
         else:
-            if current:
-                lines.append(current)
-            current = word
-    if current:
-        lines.append(current)
-    return lines
+            if cur:
+                rows.append(cur)
+            cur = word
+    if cur:
+        rows.append(cur)
+    return rows
 
 
-def draw_centered(draw, cx, y, text, fnt, fill):
-    w = draw.textlength(text, font=fnt)
-    draw.text((cx - w / 2, y), text, font=fnt, fill=fill)
+def centred(d, cx, y, text, fnt, fill):
+    w = d.textlength(text, font=fnt)
+    d.text((cx - w / 2, y), text, font=fnt, fill=fill)
+
+
+def shrink_bold(d, text, start, smallest, limit):
+    size = start
+    while size > smallest:
+        fnt = typeface(BOLD_PATH, size)
+        if d.textlength(text, font=fnt) <= limit:
+            return fnt
+        size -= 1
+    return typeface(BOLD_PATH, smallest)
 
 
 # Simplified continent outlines (lon, lat). Coarse but geographically true.
-NORTH_AMERICA = [(-168, 66), (-150, 70), (-135, 69), (-125, 71), (-110, 68), (-95, 69), (-85, 66), (-80, 73), (-75, 62), (-65, 60), (-55, 52), (-60, 47), (-70, 44), (-75, 38), (-80, 32), (-81, 26), (-85, 30), (-90, 21), (-94, 17), (-97, 16), (-92, 14), (-87, 13), (-83, 9), (-79, 8), (-81, 13), (-86, 16), (-90, 21), (-97, 26), (-105, 22), (-110, 24), (-114, 30), (-120, 34), (-124, 42), (-124, 49), (-128, 54), (-135, 58), (-145, 60), (-155, 58), (-165, 60), (-168, 66)]
-GREENLAND = [(-58, 64), (-52, 60), (-43, 60), (-40, 64), (-32, 68), (-22, 70), (-25, 74), (-35, 76), (-50, 77), (-58, 76), (-62, 72), (-58, 64)]
-SOUTH_AMERICA = [(-79, 9), (-77, 7), (-72, 12), (-64, 10), (-59, 8), (-52, 5), (-50, 0), (-44, -3), (-35, -8), (-38, -15), (-41, -23), (-48, -27), (-53, -33), (-58, -38), (-65, -41), (-68, -47), (-70, -52), (-74, -54), (-73, -45), (-72, -35), (-70, -20), (-75, -15), (-80, -5), (-81, 0), (-79, 9)]
-AFRICA = [(-17, 15), (-15, 27), (-10, 31), (-5, 35), (0, 36), (10, 37), (15, 32), (20, 32), (25, 32), (30, 31), (34, 28), (37, 22), (40, 15), (43, 11), (48, 11), (51, 11), (48, 5), (44, -2), (40, -10), (36, -18), (33, -26), (28, -33), (20, -35), (16, -32), (12, -18), (9, -1), (9, 4), (4, 6), (-8, 5), (-13, 8), (-17, 12), (-17, 15)]
-EUROPE = [(-10, 36), (-9, 38), (-9, 43), (-4, 44), (-2, 47), (-1, 49), (2, 51), (5, 53), (8, 55), (8, 57), (10, 59), (6, 58), (5, 60), (10, 62), (14, 64), (18, 66), (22, 69), (27, 71), (32, 70), (40, 68), (44, 66), (42, 62), (40, 55), (35, 52), (30, 50), (28, 46), (26, 44), (23, 40), (22, 38), (19, 42), (15, 44), (12, 44), (8, 44), (6, 43), (3, 42), (0, 39), (-2, 37), (-6, 36), (-10, 36)]
-ASIA = [(30, 36), (35, 36), (40, 38), (44, 39), (48, 38), (50, 36), (53, 34), (56, 29), (58, 26), (61, 25), (64, 25), (67, 24), (70, 22), (73, 20), (76, 18), (80, 16), (84, 19), (88, 22), (91, 22), (94, 18), (97, 16), (100, 14), (102, 10), (104, 6), (106, 2), (108, 6), (110, 10), (113, 15), (116, 20), (119, 25), (121, 28), (124, 32), (127, 36), (129, 39), (132, 43), (136, 44), (140, 46), (142, 50), (145, 55), (150, 59), (155, 60), (160, 62), (165, 64), (170, 66), (175, 65), (178, 64), (172, 67), (165, 68), (158, 70), (150, 72), (142, 73), (134, 72), (126, 72), (118, 73), (110, 74), (102, 74), (94, 75), (86, 75), (78, 73), (70, 72), (62, 70), (54, 69), (46, 68), (40, 68), (35, 66), (30, 64), (30, 60), (32, 55), (35, 50), (38, 46), (40, 42), (38, 38), (34, 36), (30, 36)]
-AUSTRALIA = [(113, -22), (114, -28), (115, -33), (118, -35), (124, -33), (129, -32), (132, -32), (135, -35), (138, -35), (140, -38), (145, -38), (149, -37), (151, -34), (153, -32), (153, -27), (151, -24), (148, -20), (146, -19), (143, -15), (142, -11), (139, -15), (136, -12), (133, -12), (130, -13), (126, -14), (122, -17), (119, -20), (116, -21), (113, -22)]
-NEW_ZEALAND = [(167, -45), (170, -42), (174, -40), (177, -38), (175, -41), (172, -43), (168, -46), (167, -45)]
+NA_SHAPE = [(-168, 66), (-152, 70), (-140, 70), (-128, 71), (-115, 68), (-100, 69), (-90, 69), (-82, 66), (-76, 62), (-65, 60), (-55, 52), (-60, 46), (-70, 42), (-76, 36), (-81, 31), (-84, 30), (-90, 21), (-96, 16), (-92, 14), (-86, 12), (-82, 9), (-79, 8), (-83, 14), (-90, 21), (-97, 26), (-105, 23), (-112, 29), (-117, 33), (-124, 40), (-124, 49), (-130, 56), (-140, 60), (-155, 58), (-165, 60), (-168, 66)]
+GREEN_SHAPE = [(-55, 60), (-45, 60), (-40, 65), (-30, 68), (-22, 70), (-28, 76), (-45, 77), (-58, 76), (-62, 70), (-55, 60)]
+SA_SHAPE = [(-79, 9), (-75, 11), (-68, 11), (-60, 8), (-52, 5), (-50, 0), (-42, -3), (-35, -8), (-38, -15), (-41, -23), (-48, -28), (-55, -35), (-62, -41), (-68, -50), (-71, -54), (-74, -50), (-73, -38), (-72, -25), (-76, -14), (-80, -5), (-81, 1), (-79, 9)]
+AF_SHAPE = [(-17, 15), (-15, 27), (-9, 31), (-4, 35), (0, 36), (10, 37), (20, 32), (30, 31), (34, 28), (37, 22), (41, 15), (46, 11), (51, 11), (47, 5), (42, -3), (39, -10), (35, -18), (32, -26), (27, -33), (19, -35), (15, -30), (12, -18), (9, -1), (9, 4), (3, 6), (-8, 5), (-13, 8), (-17, 12), (-17, 15)]
+EU_SHAPE = [(-10, 36), (-9, 38), (-9, 43), (-5, 44), (-2, 48), (0, 50), (3, 52), (6, 54), (8, 57), (10, 59), (6, 58), (8, 62), (13, 64), (18, 66), (24, 70), (30, 70), (38, 68), (44, 66), (42, 60), (38, 55), (34, 52), (30, 50), (27, 45), (24, 40), (22, 38), (19, 42), (14, 44), (11, 44), (7, 44), (4, 43), (0, 39), (-3, 37), (-7, 36), (-10, 36)]
+AS_SHAPE = [(30, 36), (36, 36), (42, 38), (48, 38), (54, 34), (58, 26), (62, 25), (67, 24), (72, 21), (76, 18), (80, 16), (85, 19), (89, 22), (93, 20), (97, 16), (100, 13), (103, 8), (105, 3), (108, 7), (111, 12), (115, 20), (119, 25), (122, 29), (125, 33), (128, 37), (131, 42), (136, 44), (141, 48), (144, 54), (150, 59), (157, 60), (163, 64), (170, 66), (178, 65), (170, 67), (160, 69), (150, 72), (140, 73), (130, 72), (120, 73), (110, 74), (100, 75), (90, 75), (80, 73), (70, 72), (60, 70), (50, 69), (42, 68), (36, 66), (31, 64), (30, 60), (33, 55), (37, 50), (40, 46), (38, 42), (34, 36), (30, 36)]
+AU_SHAPE = [(113, -22), (114, -30), (116, -34), (120, -34), (125, -33), (130, -32), (134, -33), (137, -35), (140, -38), (145, -38), (149, -37), (152, -33), (153, -27), (151, -24), (148, -20), (145, -18), (142, -12), (140, -15), (136, -12), (132, -12), (128, -14), (124, -16), (120, -20), (116, -21), (113, -22)]
+NZ_SHAPE = [(167, -45), (170, -42), (175, -39), (178, -38), (175, -41), (171, -43), (167, -46), (167, -45)]
 
-CONTINENTS = [NORTH_AMERICA, GREENLAND, SOUTH_AMERICA, AFRICA, EUROPE, ASIA, AUSTRALIA, NEW_ZEALAND]
+LAND_SHAPES = [NA_SHAPE, GREEN_SHAPE, SA_SHAPE, AF_SHAPE, EU_SHAPE, AS_SHAPE, AU_SHAPE, NZ_SHAPE]
 
-# Map pin draw positions (lon, lat). Colliding cities are nudged so the
-# numbered pins stay readable; true locations live in STORIES.md.
-PINS = [
-    (56.5, 26.5), (51.5, 25.3), (35.5, 33.9), (54.0, 24.2), (49.0, 26.4),
-    (46.7, 24.7), (62.0, 29.0), (127.0, 37.5), (-16.6, 13.5), (-0.19, 5.6),
-    (28.19, -25.75), (-0.13, 51.51), (23.7, 38.0), (33.4, 35.2), (20.5, 44.8),
-    (-2.0, 51.0), (1.6, 51.9), (10.75, 59.91), (-21.94, 64.15), (-1.0, 50.6),
-    (18.07, 59.33), (-6.26, 53.35), (5.12, 52.09), (12.5, 41.9), (16.37, 48.21),
-    (13.8, 41.4), (-74.0, 40.7), (-78.52, -0.18), (153.03, -27.47),
+# Main-map pins: number, true lon, true lat, badge offset px from the true
+# point. Offsets spread the crowded Mideast cluster; a dot marks the true
+# spot and a thin leader joins it to the badge.
+MAIN_PINS = [
+    (1, 56.5, 26.5, 4, -14), (2, 51.5, 25.3, -14, 14),
+    (3, 35.5, 33.9, -12, -13), (4, 56.5, 20.5, 16, 10),
+    (5, 47.0, 30.0, 10, -14), (6, 46.7, 24.7, -13, -8),
+    (7, 62.0, 29.0, 17, -2), (8, 127.0, 37.5, 0, 0),
+    (9, -16.6, 13.5, 0, 0), (10, -0.19, 5.6, 0, 0),
+    (11, 28.19, -25.75, 0, 0), (27, -74.0, 40.7, 0, 0),
+    (28, -78.52, -0.18, 0, 0), (29, 153.03, -27.47, 0, 0),
 ]
 
-# Eight feature cards: number, headline, detail line, source tag.
-FEATURE_CARDS = [
-    ("Pakistan mine: eight dead", "Eight hostages dead", "ANI"),
-    ("Barrow seeks third term in Gambia", "1,773 stations", "AP"),
-    ("Northern Cyprus votes today", "227,642 voters", "Anadolu"),
-    ("Serbia halts Israel arms exports", "Next government acts", "Al Jazeera"),
-    ("Greece tax site down after hack", "Tax site offline", "BBC"),
-    ("Doha Forum opens day two on trust", "Day two on trust", "QNA"),
-    ("Mangione says he is not a hero", "25-year term sought", "BBC"),
-    ("Record December rain floods South Korea", "52 flights cancelled", "Aju Press"),
+# Europe inset pins: number, true lon, true lat, badge x, badge y in the
+# inset layer's own coordinates. Badges are spread so none overlap.
+INSET_PINS = [
+    (12, -0.13, 51.51, 72, 40), (13, 23.7, 38.0, 154, 100),
+    (14, 33.4, 35.2, 180, 100), (15, 20.5, 44.8, 144, 76),
+    (16, -4.0, 49.5, 48, 74), (17, 3.5, 53.0, 96, 46),
+    (18, 10.75, 59.91, 110, 32), (19, -21.94, 64.15, 12, 18),
+    (20, -1.0, 50.6, 82, 78), (21, 18.07, 59.33, 134, 34),
+    (22, -6.26, 53.35, 54, 48), (23, 5.12, 52.09, 96, 64),
+    (24, 12.5, 41.9, 112, 94), (25, 16.37, 48.21, 130, 62),
+    (26, 13.8, 41.4, 132, 94),
 ]
 
-# World Cup qualifiers table: team, score, venue (venue blank when unverified).
-QUALIFIERS_LEFT = [
-    ("ENGLAND", "3-0", "WEMBLEY"),
-    ("GHANA", "7-0", "RABAT"),
-    ("SOUTH AFRICA", "3-0", ""),
-    ("NORWAY", "7-0", "OSLO"),
-    ("ICELAND", "3-1", ""),
-    ("SWEDEN", "0-1", "STOCKHOLM"),
-]
-QUALIFIERS_RIGHT = [
-    ("ECUADOR", "2-1", "RABAT"),
-    ("IRELAND", "2-0", "DUBLIN"),
-    ("NETHERLANDS", "3-0", "UTRECHT"),
-    ("ITALY", "2-0", "TARANTO"),
-    ("AUSTRIA", "1-1", ""),
+# Twelve featured scenes: headline lines, source tag, icon, panel colour.
+SCENES = [
+    (["GAMBIA VOTES"], "AP", "ballot", (13, 110, 110)),
+    (["RECORD RAIN", "IN KOREA"], "AJU PRESS", "rain", (52, 84, 134)),
+    (["DOHA FORUM", "DAY TWO"], "QNA", "columns", (110, 60, 110)),
+    (["GREECE TAX SITE", "HACKED"], "BBC", "screen", (150, 40, 40)),
+    (["SERBIA HALTS", "ARMS EXPORTS"], "AL JAZEERA", "flag", (27, 58, 95)),
+    (["HUDSON SINGS", "FOR THE POOR"], "AP", "mic", (90, 60, 140)),
+    (["ENGLAND REACH", "WORLD CUP 3-0"], "AP", "football", (39, 122, 63)),
+    (["KOPYLOV STUNS", "ADESANYA"], "MMA JUNKIE", "gloves", (176, 38, 38)),
+    (["QUEENSLAND", "46 DEGREES"], "ABC", "sun", (176, 120, 20)),
+    (["MANGIONE:", "NOT A HERO"], "BBC", "gavel", (60, 60, 70)),
+    (["TWO DIE", "IN CHANNEL"], "BBC", "boat", (40, 100, 140)),
+    (["EIGHT DEAD IN", "PAKISTAN MINE"], "ANI", "helmet", (120, 80, 40)),
 ]
 
-# Compact list: the remaining nine stories, headline plus source.
-ALSO_TODAY = [
-    "Kopylov stuns Adesanya 49-46 — MMA Junkie",
-    "Queensland heatwave, 46C in Birdsville — ABC",
-    "Hudson sings for the poor at the Vatican — AP",
-    "Two more die in Channel crossings — BBC",
-    "Coffins carried in UK march — Al Jazeera",
-    "Hezbollah launches political drive — BBC",
-    "Qatar calls for alliance to protect children online — QNA",
-    "Araghchi: only diplomacy can end US-Iran war — QNA",
-    "UK spy chief warns of Russian misinformation — Reuters",
+METRICS = [
+    ("29", "STORIES", (27, 58, 95)),
+    ("7", "REGIONS", (176, 38, 38)),
+    ("11", "QUALIFIERS", (13, 110, 110)),
+    ("6", "CONTINENTS", (39, 122, 63)),
 ]
 
 MAP_W = 992
-MAP_H = 190
-MAP_LAT_TOP = 70
-MAP_LAT_SPAN = 108
+MAP_H = 132
+MAP_TOP_LAT = 78
+MAP_SPAN = 116
+INSET_W = 200
+INSET_H = 110
+INSET_LON_MIN = -25
+INSET_LON_SPAN = 65
+INSET_LAT_TOP = 72
+INSET_LAT_SPAN = 38
 
 
-def project(lon, lat):
-    x = (lon + 180) / 360 * MAP_W
-    y = (MAP_LAT_TOP - lat) / MAP_LAT_SPAN * MAP_H
-    return (x, y)
+def paint_ballot(d, cx, cy, ink, accent, bg):
+    d.polygon([(cx - 9, cy - 26), (cx + 7, cy - 28), (cx + 9, cy - 6), (cx - 7, cy - 4)], fill=ink)
+    d.line([(cx - 6, cy - 17), (cx - 1, cy - 12), (cx + 7, cy - 23)], fill=bg, width=3)
+    d.rectangle([cx - 20, cy - 4, cx + 20, cy + 24], fill=ink)
+    d.rectangle([cx - 10, cy - 4, cx + 10, cy + 0], fill=bg)
 
 
-def draw_tanker(draw, x, y_base, w, flame):
-    hull_top = y_base - 20
-    hull_bot = y_base + 8
-    draw.polygon([(x, hull_top), (x + w, hull_top), (x + w - 10, hull_bot), (x + 10, hull_bot)], fill=HULL)
-    draw.line([x + 4, hull_top + 4, x + w - 4, hull_top + 4], fill=GOLD, width=2)
-    deck_x = x + int(w * 0.55)
-    draw.rectangle([deck_x, hull_top - 16, deck_x + int(w * 0.28), hull_top], fill=(20, 28, 44))
-    fun_x = x + int(w * 0.28)
-    draw.rectangle([fun_x, hull_top - 14, fun_x + 9, hull_top], fill=(40, 40, 40))
-    if flame:
-        fx = deck_x + int(w * 0.14)
-        draw.polygon([(fx - 11, hull_top - 16), (fx + 11, hull_top - 16), (fx, hull_top - 44)], fill=FLAME)
-        draw.polygon([(fx - 6, hull_top - 16), (fx + 6, hull_top - 16), (fx, hull_top - 32)], fill=FLAME_IN)
-        draw.ellipse([fx - 7, hull_top - 56, fx + 7, hull_top - 42], fill=SMOKE)
-        draw.ellipse([fx + 3, hull_top - 70, fx + 17, hull_top - 56], fill=SMOKE)
+def paint_rain(d, cx, cy, ink, accent, bg):
+    d.ellipse([cx - 26, cy - 16, cx - 4, cy + 4], fill=ink)
+    d.ellipse([cx - 12, cy - 26, cx + 12, cy + 0], fill=ink)
+    d.ellipse([cx + 2, cy - 14, cx + 26, cy + 4], fill=ink)
+    d.rectangle([cx - 26, cy - 4, cx + 26, cy + 6], fill=ink)
+    d.line([cx - 18, cy + 12, cx - 22, cy + 24], fill=accent, width=3)
+    d.line([cx, cy + 12, cx - 4, cy + 24], fill=accent, width=3)
+    d.line([cx + 18, cy + 12, cx + 14, cy + 24], fill=accent, width=3)
+
+
+def paint_columns(d, cx, cy, ink, accent, bg):
+    d.polygon([(cx - 28, cy - 16), (cx + 28, cy - 16), (cx, cy - 28)], fill=ink)
+    d.rectangle([cx - 24, cy - 14, cx - 16, cy + 16], fill=ink)
+    d.rectangle([cx - 4, cy - 14, cx + 4, cy + 16], fill=ink)
+    d.rectangle([cx + 16, cy - 14, cx + 24, cy + 16], fill=ink)
+    d.rectangle([cx - 28, cy + 16, cx + 28, cy + 22], fill=ink)
+
+
+def paint_screen(d, cx, cy, ink, accent, bg):
+    d.rectangle([cx - 26, cy - 22, cx + 26, cy + 8], outline=ink, width=3)
+    d.line([(cx - 8, cy - 20), (cx - 2, cy - 8), (cx - 10, cy + 2), (cx - 2, cy + 6)], fill=ink, width=2)
+    d.rectangle([cx - 4, cy + 8, cx + 4, cy + 18], fill=ink)
+    d.rectangle([cx - 14, cy + 18, cx + 14, cy + 22], fill=ink)
+    d.polygon([(cx + 10, cy - 20), (cx - 2, cy - 2), (cx + 6, cy - 2), (cx - 4, cy + 12), (cx + 12, cy - 6), (cx + 2, cy - 6)], fill=accent)
+
+
+def paint_flag(d, cx, cy, ink, accent, bg):
+    d.rectangle([cx - 26, cy - 18, cx + 26, cy - 6], fill=(200, 50, 50))
+    d.rectangle([cx - 26, cy - 6, cx + 26, cy + 6], fill=(50, 80, 160))
+    d.rectangle([cx - 26, cy + 6, cx + 26, cy + 18], fill=ink)
+    d.line([cx - 26, cy + 18, cx + 26, cy - 18], fill=ink, width=10)
+    d.line([cx - 26, cy + 18, cx + 26, cy - 18], fill=(220, 40, 40), width=6)
+
+
+def paint_mic(d, cx, cy, ink, accent, bg):
+    d.ellipse([cx - 14, cy - 28, cx + 10, cy - 2], fill=ink)
+    d.line([cx - 12, cy - 20, cx + 8, cy - 20], fill=bg, width=2)
+    d.line([cx - 13, cy - 12, cx + 9, cy - 12], fill=bg, width=2)
+    d.rectangle([cx - 6, cy - 2, cx + 2, cy + 16], fill=ink)
+    d.line([cx - 2, cy + 16, cx - 2, cy + 24], fill=ink, width=3)
+    d.line([cx - 12, cy + 24, cx + 8, cy + 24], fill=ink, width=3)
+    d.ellipse([cx + 16, cy - 20, cx + 24, cy - 13], fill=accent)
+    d.line([cx + 24, cy - 20, cx + 24, cy - 34], fill=accent, width=2)
+    d.ellipse([cx + 24, cy - 8, cx + 32, cy - 1], fill=accent)
+    d.line([cx + 32, cy - 8, cx + 32, cy - 22], fill=accent, width=2)
+
+
+def paint_football(d, cx, cy, ink, accent, bg):
+    d.ellipse([cx - 26, cy - 26, cx + 26, cy + 26], fill=ink)
+    d.polygon([(cx, cy - 9), (cx + 9, cy - 3), (cx + 5, cy + 8), (cx - 5, cy + 8), (cx - 9, cy - 3)], fill=(20, 20, 20))
+    d.ellipse([cx - 20, cy - 16, cx - 12, cy - 8], fill=(20, 20, 20))
+    d.ellipse([cx + 12, cy - 16, cx + 20, cy - 8], fill=(20, 20, 20))
+    d.ellipse([cx - 4, cy + 16, cx + 4, cy + 24], fill=(20, 20, 20))
+
+
+def paint_gloves(d, cx, cy, ink, accent, bg):
+    d.rounded_rectangle([cx - 28, cy - 14, cx - 4, cy + 6], radius=8, fill=ink)
+    d.rectangle([cx - 28, cy + 6, cx - 4, cy + 14], fill=accent)
+    d.rounded_rectangle([cx + 2, cy - 2, cx + 26, cy + 18], radius=8, fill=ink)
+    d.rectangle([cx + 2, cy + 18, cx + 26, cy + 26], fill=accent)
+
+
+def paint_sun(d, cx, cy, ink, accent, bg):
+    for k in range(8):
+        dx = [1, 1, 0, -1, -1, -1, 0, 1][k]
+        dy = [0, 1, 1, 1, 0, -1, -1, -1][k]
+        d.line([cx + dx * 22, cy + dy * 22, cx + dx * 32, cy + dy * 32], fill=accent, width=4)
+    d.ellipse([cx - 17, cy - 17, cx + 17, cy + 17], fill=accent)
+
+
+def paint_gavel(d, cx, cy, ink, accent, bg):
+    d.polygon([(cx - 26, cy - 12), (cx + 0, cy - 22), (cx + 8, cy - 6), (cx - 18, cy + 4)], fill=ink)
+    d.line([cx - 4, cy + 0, cx + 20, cy + 22], fill=ink, width=6)
+    d.rectangle([cx - 26, cy + 20, cx + 18, cy + 26], fill=ink)
+
+
+def paint_boat(d, cx, cy, ink, accent, bg):
+    d.line([cx, cy - 22, cx, cy + 0], fill=ink, width=3)
+    d.polygon([(cx, cy - 22), (cx, cy - 2), (cx + 14, cy - 2)], fill=accent)
+    d.polygon([(cx - 28, cy + 0), (cx + 28, cy + 0), (cx + 20, cy + 16), (cx - 20, cy + 16)], fill=ink)
+    d.line([cx - 28, cy + 22, cx - 14, cy + 18, cx, cy + 22, cx + 14, cy + 18, cx + 28, cy + 22], fill=accent, width=2)
+
+
+def paint_helmet(d, cx, cy, ink, accent, bg):
+    d.pieslice([cx - 24, cy - 20, cx + 24, cy + 12], 180, 360, fill=ink)
+    d.rectangle([cx - 28, cy + 8, cx + 28, cy + 14], fill=ink)
+    d.ellipse([cx - 5, cy - 12, cx + 5, cy - 2], fill=accent)
+    d.line([cx, cy - 16, cx, cy - 24], fill=accent, width=2)
+    d.line([cx - 8, cy - 14, cx - 14, cy - 20], fill=accent, width=2)
+    d.line([cx + 8, cy - 14, cx + 14, cy - 20], fill=accent, width=2)
+
+
+ICON_PAINT = {
+    "ballot": paint_ballot,
+    "rain": paint_rain,
+    "columns": paint_columns,
+    "screen": paint_screen,
+    "flag": paint_flag,
+    "mic": paint_mic,
+    "football": paint_football,
+    "gloves": paint_gloves,
+    "sun": paint_sun,
+    "gavel": paint_gavel,
+    "boat": paint_boat,
+    "helmet": paint_helmet,
+}
+
+
+def paint_tanker(d, x, y_base, w):
+    top = y_base - 22
+    bot = y_base + 6
+    d.polygon([(x, top), (x + w, top), (x + w - 12, bot), (x + 12, bot)], fill=HULL_DARK)
+    d.line([x + 4, top + 4, x + w - 4, top + 4], fill=GOLD, width=2)
+    deck_x = x + int(w * 0.62)
+    d.rectangle([deck_x, top - 18, deck_x + int(w * 0.26), top], fill=DECK_LIGHT)
+    fun_x = x + int(w * 0.15)
+    d.rectangle([fun_x, top - 14, fun_x + 10, top], fill=(120, 40, 40))
+    fx = deck_x + int(w * 0.13)
+    d.polygon([(fx - 14, top), (fx + 14, top), (fx, top - 56)], fill=FLAME_OUT)
+    d.polygon([(fx - 8, top), (fx + 8, top), (fx, top - 38)], fill=FLAME_MID)
+    d.polygon([(fx - 4, top), (fx + 4, top), (fx, top - 22)], fill=FLAME_CORE)
+    d.ellipse([fx - 10, top - 74, fx + 10, top - 58], fill=SMOKE)
+    d.ellipse([fx + 6, top - 88, fx + 22, top - 72], fill=SMOKE)
+
+
+def main_xy(lon, lat):
+    return ((lon + 180) * MAP_W / 360, (MAP_TOP_LAT - lat) * MAP_H / MAP_SPAN)
+
+
+def inset_xy(lon, lat):
+    return ((lon - INSET_LON_MIN) * INSET_W / INSET_LON_SPAN,
+            (INSET_LAT_TOP - lat) * INSET_H / INSET_LAT_SPAN)
+
+
+def paint_map_layer():
+    layer = Image.new("RGB", (MAP_W, MAP_H), PAPER)
+    md = ImageDraw.Draw(layer)
+    for shape in LAND_SHAPES:
+        pts = [main_xy(lon, lat) for lon, lat in shape]
+        md.polygon(pts, fill=LAND, outline=LAND_EDGE)
+    pin_fnt = typeface(BOLD_PATH, 14)
+    for num, lon, lat, dx, dy in MAIN_PINS:
+        px, py = main_xy(lon, lat)
+        bx, by = px + dx, py + dy
+        md.ellipse([px - 3, py - 3, px + 3, py + 3], fill=PIN_DOT)
+        md.line([px, py, bx, by], fill=LEADER, width=1)
+        md.ellipse([bx - 10, by - 10, bx + 10, by + 10], fill=PIN_RED, outline=PAPER_WHITE, width=2)
+        centred(md, bx, by - 7, str(num), pin_fnt, PAPER_WHITE)
+    return layer
+
+
+def paint_inset_layer():
+    layer = Image.new("RGB", (INSET_W, INSET_H), PAPER_WHITE)
+    md = ImageDraw.Draw(layer)
+    pts = [inset_xy(lon, lat) for lon, lat in EU_SHAPE]
+    md.polygon(pts, fill=LAND, outline=LAND_EDGE)
+    pin_fnt = typeface(BOLD_PATH, 13)
+    for num, lon, lat, bx, by in INSET_PINS:
+        px, py = inset_xy(lon, lat)
+        md.ellipse([px - 3, py - 3, px + 3, py + 3], fill=PIN_DOT)
+        md.line([px, py, bx, by], fill=LEADER, width=1)
+        md.ellipse([bx - 9, by - 9, bx + 9, by + 9], fill=PIN_RED, outline=PAPER_WHITE, width=2)
+        centred(md, bx, by - 7, str(num), pin_fnt, PAPER_WHITE)
+    return layer
 
 
 def render():
-    img = Image.new("RGB", (WIDTH, HEIGHT), PAPER)
-    draw = ImageDraw.Draw(img)
+    img = Image.new("RGB", (CANVAS_W, CANVAS_H), PAPER)
+    d = ImageDraw.Draw(img)
 
-    f_title = font(FONT_BOLD, 34)
-    f_date = font(FONT_BOLD, 22)
-    f_ticker = font(FONT_BOLD, 20)
-    f_hero = font(FONT_BOLD, 30)
-    f_deck = font(FONT_REG, 20)
-    f_section = font(FONT_BOLD, 22)
-    f_card_head = font(FONT_BOLD, 20)
-    f_card_detail = font(FONT_REG, 20)
-    f_source = font(FONT_BOLD, 20)
-    f_row = font(FONT_BOLD, 20)
-    f_row_reg = font(FONT_REG, 20)
-    f_pin = font(FONT_BOLD, 11)
-    f_chip = font(FONT_BOLD, 14)
-    f_footer = font(FONT_REG, 20)
+    f_mast = typeface(BOLD_PATH, 38)
+    f_mast_date = typeface(BOLD_PATH, 22)
+    f_metric_num = typeface(BOLD_PATH, 34)
+    f_metric_lab = typeface(BOLD_PATH, 20)
+    f_kicker = typeface(BOLD_PATH, 20)
+    f_hero = typeface(BOLD_PATH, 48)
+    f_deck = typeface(PLAIN_PATH, 20)
+    f_chip = typeface(BOLD_PATH, 20)
+    f_scene = typeface(BOLD_PATH, 20)
+    f_tag = typeface(BOLD_PATH, 14)
+    f_band = typeface(BOLD_PATH, 20)
+    f_foot_head = typeface(BOLD_PATH, 22)
+    f_foot = typeface(PLAIN_PATH, 20)
 
     # Masthead.
-    draw.rectangle([0, 0, WIDTH, 58], fill=INK)
-    draw.text((16, 12), "THE WORLD TODAY", font=f_title, fill=PAPER)
-    date_text = "SUNDAY, 6 DECEMBER 2026"
-    draw.text((WIDTH - 16 - draw.textlength(date_text, font=f_date), 18), date_text, font=f_date, fill=GOLD)
+    d.rectangle([0, 0, CANVAS_W, 64], fill=INK)
+    d.text((16, 12), "THE WORLD TODAY", font=f_mast, fill=PAPER_WHITE)
+    when = "SUNDAY, 6 DECEMBER 2026"
+    d.text((CANVAS_W - 16 - d.textlength(when, font=f_mast_date), 20), when, font=f_mast_date, fill=AMBER)
 
-    # Ticker.
-    draw.rectangle([0, 58, WIDTH, 84], fill=RED)
-    draw.text((16, 61), "FIVE TANKERS BURN IN HORMUZ \u2022 DOHA FORUM DAY TWO \u2022 GAMBIA VOTES", font=f_ticker, fill=PAPER)
+    # Metrics strip.
+    for i, (num, lab, col) in enumerate(METRICS):
+        x0 = i * 256
+        d.rectangle([x0, 64, x0 + 256, 120], fill=col)
+        centred(d, x0 + 128, 66, num, f_metric_num, PAPER_WHITE)
+        centred(d, x0 + 128, 99, lab, f_metric_lab, PAPER_WHITE)
 
-    # Hero band: headline and deck on the left, tanker scene on the right.
-    draw.rectangle([0, 84, WIDTH, 234], fill=NAVY)
-    draw.text((16, 92), "FIVE TANKERS BURN", font=f_hero, fill=PAPER)
-    draw.text((16, 124), "IN THE STRAIT OF HORMUZ", font=f_hero, fill=PAPER)
-    deck_lines = wrap_text(draw, "IRGC says fires broke out in unauthorised ship-to-ship transfers. AP could not verify the claim.", f_deck, 560)
-    y = 158
-    for line in deck_lines:
-        draw.text((16, y), line, font=f_deck, fill=DECK)
-        y += 22
-    draw.rectangle([16, 204, 92, 230], fill=RED)
-    draw_centered(draw, 54, 207, "CLAIM", f_source, PAPER)
-    draw.text((104, 206), "AL JAZEERA", font=f_source, fill=GOLD)
-    draw.rectangle([592, 168, WIDTH, 234], fill=SEA)
-    draw.line([592, 168, WIDTH, 168], fill=(120, 170, 210), width=2)
-    tanker_xs = [606, 690, 774, 858, 938]
-    tanker_flames = [True, False, True, True, False]
-    for tx, fl in zip(tanker_xs, tanker_flames):
-        draw_tanker(draw, tx, 222, 70, fl)
+    # Hero: Hormuz scene.
+    d.rectangle([0, 120, CANVAS_W, 308], fill=SEA_DARK)
+    d.text((24, 138), "STRAIT OF HORMUZ", font=f_kicker, fill=AMBER)
+    d.text((24, 164), "FIVE TANKERS BURN", font=f_hero, fill=PAPER_WHITE)
+    d.text((24, 224), "Reported in the early hours; unverified by AP.", font=f_deck, fill=(213, 220, 227))
+    d.rounded_rectangle([24, 256, 118, 288], radius=6, fill=CRIMSON)
+    centred(d, 71, 262, "CLAIM", f_chip, PAPER_WHITE)
+    d.text((130, 262), "AL JAZEERA", font=f_chip, fill=AMBER)
+    for tx in (600, 735, 870):
+        paint_tanker(d, tx, 282, 120)
+    d.line([560, 296, CANVAS_W, 296], fill=SEA_LINE, width=2)
+    d.line([560, 303, CANVAS_W, 303], fill=SEA_LINE, width=2)
+    for tx in (600, 735, 870):
+        d.line([tx + 10, 292, tx + 110, 292], fill=FLAME_OUT, width=2)
 
-    # Map band, drawn on its own layer so the world clips cleanly.
-    draw.line([0, 234, WIDTH, 234], fill=CARD_LINE, width=1)
-    draw.text((16, 240), "WORLD MAP \u2014 NUMBERED STORIES", font=f_section, fill=INK)
-    map_img = Image.new("RGB", (MAP_W, MAP_H), PAPER)
-    mdraw = ImageDraw.Draw(map_img)
-    for poly in CONTINENTS:
-        pts = [project(lon, lat) for lon, lat in poly]
-        mdraw.polygon(pts, fill=LIGHT, outline=LINE)
-    for i, (lon, lat) in enumerate(PINS, 1):
-        cx, cy = project(lon, lat)
-        mdraw.ellipse([cx - 7, cy - 7, cx + 7, cy + 7], fill=RED, outline=PAPER, width=2)
-        draw_centered(mdraw, cx, cy - 6, str(i), f_pin, PAPER)
-    img.paste(map_img, (16, 266))
-    draw.line([0, 458, WIDTH, 458], fill=CARD_LINE, width=1)
+    # Twelve featured scenes.
+    for i, (lines, source, icon, col) in enumerate(SCENES):
+        cx0 = 16 + (i % 4) * 250
+        cy0 = 308 + (i // 4) * 128
+        d.rounded_rectangle([cx0, cy0, cx0 + 240, cy0 + 120], radius=8, fill=col)
+        ICON_PAINT[icon](d, cx0 + 120, cy0 + 38, PAPER_WHITE, AMBER, col)
+        start = cy0 + 66 + (2 - len(lines)) * 10
+        for j, line in enumerate(lines):
+            centred(d, cx0 + 120, start + j * 20, line, f_scene, PAPER_WHITE)
+        centred(d, cx0 + 120, cy0 + 106, source, f_tag, PAPER_WHITE)
 
-    # Feature cards: eight modular cards, four per row.
-    draw.text((16, 464), "TOP STORIES", font=f_section, fill=INK)
-    for idx, (headline, detail, source) in enumerate(FEATURE_CARDS):
-        col = idx % 4
-        row = idx // 4
-        x0 = 16 + col * 252
-        y0 = 490 + row * 98
-        draw.rectangle([x0, y0, x0 + 242, y0 + 92], outline=CARD_LINE, width=1)
-        draw.ellipse([x0 + 3, y0 + 4, x0 + 25, y0 + 26], fill=RED)
-        draw_centered(draw, x0 + 14, y0 + 7, str(idx + 1), f_chip, PAPER)
-        draw.text((x0 + 242 - 10 - draw.textlength(source, font=f_source), y0 + 6), source, font=f_source, fill=RED)
-        head_lines = wrap_text(draw, headline, f_card_head, 222)
-        hy = y0 + 30
-        for line in head_lines[:2]:
-            draw.text((x0 + 10, hy), line, font=f_card_head, fill=INK)
-            hy += 21
-        draw.text((x0 + 10, y0 + 72), detail, font=f_card_detail, fill=GRAY)
+    # Map band.
+    d.text((16, 688), "WORLD MAP — 29 STORIES PINNED", font=f_band, fill=INK)
+    img.paste(paint_map_layer(), (16, 708))
+    inset = paint_inset_layer()
+    img.paste(inset, (16, 712))
+    d.rectangle([16, 712, 216, 822], outline=INK, width=2)
+    d.line([216, 722, 532, 734], fill=LEADER, width=1)
+    f_zoom = typeface(BOLD_PATH, 16)
+    d.text((18, 824), "EUROPE — ZOOM", font=f_zoom, fill=INK)
+    legend = "ALSO PINNED — HEZBOLLAH • QATAR CHILDREN • ARAGHCHI • SPY CHIEF • COFFINS • N. CYPRUS"
+    f_leg = shrink_bold(d, legend, 20, 16, 960)
+    d.text((16, 844), legend, font=f_leg, fill=INK)
 
-    # World Cup qualifiers table.
-    draw.text((16, 682), "WORLD CUP QUALIFIERS \u2014 Reuters / AP / FIFA", font=f_section, fill=INK)
-    for col_x, rows in ((16, QUALIFIERS_LEFT), (520, QUALIFIERS_RIGHT)):
-        ry = 704
-        for team, score, venue in rows:
-            draw.text((col_x, ry), team, font=f_row, fill=INK)
-            rest = " " + score
-            if venue:
-                rest += " \u2022 " + venue
-            draw.text((col_x + draw.textlength(team, font=f_row), ry), rest, font=f_row_reg, fill=INK)
-            ry += 19
-
-    # Compact list: the remaining nine stories, three columns.
-    draw.text((16, 824), "ALSO TODAY", font=f_section, fill=INK)
-    for idx, item in enumerate(ALSO_TODAY):
-        col = idx % 3
-        row = idx // 3
-        x0 = 16 + col * 334
-        y0 = 844 + row * 36
-        lines = wrap_text(draw, item, f_deck, 322)
-        ly = y0
-        for line in lines[:2]:
-            draw.text((x0, ly), line, font=f_deck, fill=INK)
-            ly += 19
+    # Qualifiers strip.
+    q1 = "ENGLAND 3-0 • GHANA 7-0 • SOUTH AFRICA 3-0 • NORWAY 7-0 • ICELAND 3-1"
+    q2 = "SWEDEN 0-1 • IRELAND 2-0 • NETHERLANDS 3-0 • ITALY 2-0 • AUSTRIA 1-1 • ECUADOR 2-1"
+    centred(d, CANVAS_W // 2, 874, q1, shrink_bold(d, q1, 20, 17, 960), INK)
+    centred(d, CANVAS_W // 2, 898, q2, shrink_bold(d, q2, 20, 17, 960), INK)
 
     # Date check footer.
-    draw.rectangle([0, 956, WIDTH, HEIGHT], fill=INK)
-    draw.text((16, 960), "DATE CHECK", font=f_section, fill=GOLD)
-    draw.text((16, 980), "Every story on this page was first reported on 6 December 2026.", font=f_footer, fill=PAPER)
-    draw.text((16, 1000), "Left-out items are dated 5 December or earlier. 29 stories, 7 regions.", font=f_footer, fill=PAPER)
+    d.rectangle([0, 926, CANVAS_W, CANVAS_H], fill=FOOT)
+    d.text((16, 936), "DATE CHECK", font=f_foot_head, fill=GOLD)
+    d.text((16, 962), "Every story on this page was first reported on 6 December 2026.", font=f_foot, fill=PAPER_WHITE)
+    d.text((16, 986), "Left-out items are dated 5 December or earlier. 29 stories, 7 regions, 6 continents.", font=f_foot, fill=PAPER_WHITE)
 
     return img
 
 
 def main():
-    img = render()
-    img.save("entry.png")
-    print("wrote entry.png")
+    poster = render()
+    poster.save("entry.png")
+    print("poster written")
 
 
 if __name__ == "__main__":

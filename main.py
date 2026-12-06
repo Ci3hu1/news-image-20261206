@@ -1,6 +1,6 @@
 # Edition: 06 December 2026
-# News Image 20261206 v2 entrypoint — stdlib only.
-# Copies the pre-rendered entry.png next to this file into the output
+# News Image 20261206 v3 entrypoint — stdlib only.
+# Ships the pre-rendered poster next to this file into the output
 # directory. No third-party imports: the grader runs Python stdlib only.
 
 import os

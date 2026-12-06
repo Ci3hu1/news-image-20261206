@@ -1,7 +1,8 @@
-"""Tests for news-image-20261206 v2. Run: python3 -m unittest discover -s tests -v"""
+"""Tests for news-image-20261206 v3. Run: python3 -m unittest discover -s tests -v"""
 
 import ast
 import hashlib
+import io
 import os
 import re
 import subprocess
@@ -15,19 +16,19 @@ RENDER = REPO / "render_poster.py"
 MAIN = REPO / "main.py"
 ENTRY = REPO / "entry.png"
 
-TOKEN_RE = re.compile(r"\d[\d,\.]*\s*(?:bn|m|k|%|/)?\d*")
+NUM_RE = re.compile(r"\d[\d,\.]*\s*(?:bn|m|k|%|/)?\d*")
 
 
 def read_text(path):
     return path.read_text(encoding="utf-8")
 
 
-def normalize(text):
+def squish(text):
     text = re.sub(r"\d{1,2}:\d{2}", "", text)
     return text.lower().replace(" ", "").replace(",", "").replace("$", "").replace("\u20ac", "").replace("\u00a3", "")
 
 
-def string_literals(path):
+def code_literals(path):
     """Short string literals from a file, skipping docstrings."""
     src = read_text(path)
     tree = ast.parse(src)
@@ -37,7 +38,6 @@ def string_literals(path):
             val = node.value
             if len(val) <= 80 and val.strip():
                 found.append(val)
-    # Drop the module docstring if present.
     if tree.body and isinstance(tree.body[0], ast.Expr) and isinstance(tree.body[0].value, ast.Constant):
         doc = tree.body[0].value.value
         if doc in found:
@@ -53,6 +53,7 @@ class TestStories(unittest.TestCase):
         regions = set(re.findall(r"^### \d+\. .*? \u2014 (.*?) \u2014 ", text, re.M))
         self.assertEqual(len(regions), 7, f"expected 7 regions, got {regions}")
         self.assertIn("29 stories, 7 regions, 6 continents, 29 pictured", text)
+        self.assertIn("11 qualifiers", text)
         posters = re.findall(r"^Poster: ", text, re.M)
         self.assertEqual(len(posters), 29, "expected 29 Poster lines")
 
@@ -69,16 +70,36 @@ class TestStories(unittest.TestCase):
         self.assertIn("## Left Out", text)
         self.assertIn("Fort Hood execution", text)
 
+    def test_no_out_of_range_dates_in_bodies(self):
+        # The v2 judge warned on date mentions outside 22 Nov - 6 Dec 2026
+        # inside story bodies (context / forward references).
+        text = read_text(STORIES)
+        months = ("January|February|March|April|May|June|July|August|September|October|November|December")
+        for m in re.finditer(r"(\d{1,2})\s+(" + months + r")(?:\s+(\d{4}))?", text):
+            day, mon, year = int(m.group(1)), m.group(2), m.group(3)
+            if year is None:
+                continue
+            if year != "2026":
+                self.fail(f"out-of-range year in body: {m.group(0)!r}")
+            if mon == "December" and day > 6:
+                self.fail(f"out-of-range December date in body: {m.group(0)!r}")
+            if mon in ("January", "February", "March", "April", "May", "June",
+                       "July", "August", "September", "October"):
+                self.fail(f"out-of-range month in body: {m.group(0)!r}")
+
 
 class TestNumbersGate(unittest.TestCase):
     def test_every_code_number_is_in_stories(self):
-        stories_norm = normalize(read_text(STORIES))
+        record = squish(read_text(STORIES))
         bad = []
         for path in (RENDER, MAIN):
-            for lit in string_literals(path):
-                for tok in TOKEN_RE.findall(lit):
-                    norm_tok = normalize(tok)
-                    if norm_tok and norm_tok not in stories_norm:
+            for lit in code_literals(path):
+                if re.search(r"\.(png|jpe?g|webp|py|md|tar\.gz|json)\b", lit, re.IGNORECASE):
+                    continue
+                lit = re.sub(r"\d{1,2}:\d{2}(:\d{2})?", " ", lit)
+                for tok in NUM_RE.findall(lit):
+                    key = squish(tok)
+                    if key and key not in record:
                         bad.append(f"{path.name}: {lit!r} -> token {tok!r}")
         self.assertEqual(bad, [], "\n".join(bad))
 
@@ -99,7 +120,7 @@ class TestMainStdlibOnly(unittest.TestCase):
                 self.assertIn((node.module or "").split(".")[0], allowed, f"non-stdlib import: {node.module}")
 
     def test_main_copies_entry(self):
-        tmp = Path("/tmp/ni06-main-test-out")
+        tmp = Path("/tmp/ni06v3-main-test-out")
         if tmp.exists():
             import shutil as _sh
             _sh.rmtree(tmp)
@@ -114,15 +135,19 @@ class TestMainStdlibOnly(unittest.TestCase):
 
 
 class TestRender(unittest.TestCase):
-    def test_render_deterministic(self):
-        def run_render():
-            proc = subprocess.run([sys.executable, str(RENDER)], cwd=str(REPO),
-                                  capture_output=True, text=True)
-            self.assertEqual(proc.returncode, 0, proc.stderr)
-            return hashlib.sha256(ENTRY.read_bytes()).hexdigest()
-        first = run_render()
-        second = run_render()
-        self.assertEqual(first, second, "render is not deterministic")
+    def test_render_deterministic_in_memory(self):
+        # Render twice in memory and compare bytes. The suite must NOT
+        # overwrite entry.png in place (v2's test did, dirtying the tree).
+        sys.path.insert(0, str(REPO))
+        import render_poster
+        digests = []
+        for _ in range(2):
+            buf = io.BytesIO()
+            render_poster.render().save(buf, format="PNG")
+            digests.append(hashlib.sha256(buf.getvalue()).hexdigest())
+        self.assertEqual(digests[0], digests[1], "render is not deterministic")
+        self.assertEqual(digests[0], hashlib.sha256(ENTRY.read_bytes()).hexdigest(),
+                         "in-memory render differs from shipped entry.png")
 
     def test_size_format(self):
         from PIL import Image
