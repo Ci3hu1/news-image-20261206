@@ -1,10 +1,11 @@
-"""Tests for news-image-20261206 v3. Run: python3 -m unittest discover -s tests -v"""
+"""Tests for news-image-20261206 v4. Run: python3 -m unittest discover -s tests -v"""
 
 import ast
 import hashlib
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import unittest
@@ -54,6 +55,7 @@ class TestStories(unittest.TestCase):
         self.assertEqual(len(regions), 7, f"expected 7 regions, got {regions}")
         self.assertIn("29 stories, 7 regions, 6 continents, 29 pictured", text)
         self.assertIn("11 qualifiers", text)
+        self.assertIn("Regions: Mideast 6, Europe 15, Africa 3, Asia-Pacific 2", text)
         posters = re.findall(r"^Poster: ", text, re.M)
         self.assertEqual(len(posters), 29, "expected 29 Poster lines")
 
@@ -69,6 +71,9 @@ class TestStories(unittest.TestCase):
         text = read_text(STORIES)
         self.assertIn("## Left Out", text)
         self.assertIn("Fort Hood execution", text)
+        left_out = text.split("## Left Out", 1)[1].split("## Date check", 1)[0]
+        items = re.findall(r"^- ", left_out, re.M)
+        self.assertEqual(len(items), 9, f"expected 9 left-out items, got {len(items)}")
 
     def test_no_out_of_range_dates_in_bodies(self):
         # The v2 judge warned on date mentions outside 22 Nov - 6 Dec 2026
@@ -108,6 +113,23 @@ class TestNumbersGate(unittest.TestCase):
         self.assertIn("06 December 2026", read_text(MAIN))
 
 
+class TestV4Structure(unittest.TestCase):
+    def test_twelve_numbered_scenes(self):
+        src = read_text(RENDER)
+        self.assertIn('"WHY IT MATTERS"', src)
+        self.assertIn("MIDEAST 6", src)
+        self.assertIn("DATE CHECK", src)
+        sys.path.insert(0, str(REPO))
+        import render_poster
+        self.assertEqual(len(render_poster.SCENES), 12, "expected 12 featured scenes")
+        numbers = sorted(s for s, *_ in render_poster.SCENES)
+        self.assertEqual(len(set(numbers)), 12, "scene story numbers must be unique")
+        for num in numbers:
+            self.assertIn(f"### {num}. ", read_text(STORIES), f"scene {num} has no story heading")
+        self.assertEqual(len(render_poster.MAIN_PINS) + len(render_poster.INSET_PINS), 29,
+                         "map pins must cover all 29 stories")
+
+
 class TestMainStdlibOnly(unittest.TestCase):
     def test_main_imports_stdlib_only(self):
         tree = ast.parse(read_text(MAIN))
@@ -120,10 +142,9 @@ class TestMainStdlibOnly(unittest.TestCase):
                 self.assertIn((node.module or "").split(".")[0], allowed, f"non-stdlib import: {node.module}")
 
     def test_main_copies_entry(self):
-        tmp = Path("/tmp/ni06v3-main-test-out")
+        tmp = Path("/tmp/ni06v4-main-test-out")
         if tmp.exists():
-            import shutil as _sh
-            _sh.rmtree(tmp)
+            shutil.rmtree(tmp)
         env = dict(os.environ)
         env["MAKEFUN_OUTPUT_DIR"] = str(tmp)
         proc = subprocess.run([sys.executable, str(MAIN)], env=env, capture_output=True, text=True)

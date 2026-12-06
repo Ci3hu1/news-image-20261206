@@ -1,5 +1,6 @@
 # THE WORLD TODAY — Sunday, 6 December 2026
 29 stories, 7 regions, 6 continents, 29 pictured, 11 qualifiers
+Regions: Mideast 6, Europe 15, Africa 3, Asia-Pacific 2, N. America 1, LatAm 1, Oceania 1. Left out: 9 items dated 4–5 December 2026.
 
 ### 1. Five tankers burn in Strait of Hormuz — Mideast — CLAIM — Al Jazeera, 6 December 2026
 Iran's Revolutionary Guard says five tankers burned during unauthorised transfers between ships in the Strait of Hormuz. The Associated Press could not independently confirm the claim. Reports of the fires came in the early hours of 6 December 2026.
