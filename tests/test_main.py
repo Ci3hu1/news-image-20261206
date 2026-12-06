@@ -213,5 +213,58 @@ class TestRender(unittest.TestCase):
         self.assertGreater(var, 1200, f"300px Laplacian variance too low: {var:.1f}")
 
 
+class TestHeadingsAndTags(unittest.TestCase):
+    def test_every_heading_parses_cleanly(self):
+        # Each heading must carry a number, a title, a region, a status
+        # and a source, in that order, and numbers must run 1..30.
+        text = read_text(STORIES)
+        pat = re.compile(
+            r"^### (\d+)\. (.+?) \u2014 (.+?) \u2014 (CONFIRMED|CLAIM) \u2014 "
+            r"(.+?), 6 December 2026$",
+            re.M,
+        )
+        rows = pat.findall(text)
+        self.assertEqual(len(rows), 30, f"expected 30 parseable headings, got {len(rows)}")
+        nums = sorted(int(r[0]) for r in rows)
+        self.assertEqual(nums, list(range(1, 31)), "story numbers must run 1..30")
+        regions = {r[2] for r in rows}
+        self.assertEqual(regions, {"Mideast", "Africa", "Asia-Pacific", "Europe",
+                                   "N. America", "LatAm", "Oceania"})
+        for num, title, region, status, source in rows:
+            self.assertTrue(title.strip(), f"story {num} has an empty title")
+            self.assertTrue(source.strip(), f"story {num} has an empty source")
+
+    def test_timeline_hours_are_valid_utc_hours(self):
+        # Every timeline event must sit on a real UTC hour of the day,
+        # and its label must name something the stories actually cover.
+        sys.path.insert(0, str(REPO))
+        import render_poster
+        text = read_text(STORIES)
+        self.assertTrue(render_poster.TIMELINE, "timeline must not be empty")
+        for hour, label, side, _dx in render_poster.TIMELINE:
+            self.assertIsInstance(hour, int)
+            self.assertGreaterEqual(hour, 0, f"timeline hour {hour} is below 0")
+            self.assertLessEqual(hour, 23, f"timeline hour {hour} is above 23")
+            self.assertIn(side, ("above", "below"))
+            key = label.split()[0].title()
+            self.assertIn(key, text, f"timeline label {label!r} has no story behind it")
+
+    def test_every_featured_card_carries_a_verification_tag(self):
+        # No featured card may ship without a verification tag and a
+        # source, and the source must be one the stories cite.
+        sys.path.insert(0, str(REPO))
+        import render_poster
+        text = read_text(STORIES)
+        lowered = text.lower()
+        allowed_tags = {"VERIFIED", "REPORTED SUNDAY"}
+        self.assertEqual(len(render_poster.SCENES), 12)
+        for num, line, tag, source, _icon, _col in render_poster.SCENES:
+            self.assertIn(tag, allowed_tags, f"scene {num} has an unknown tag {tag!r}")
+            self.assertTrue(source.strip(), f"scene {num} has no source")
+            self.assertIn(source.lower(), lowered,
+                          f"scene {num} source {source!r} is not cited in STORIES.md")
+            self.assertIn(f"### {num}. ", text, f"scene {num} has no story heading")
+
+
 if __name__ == "__main__":
     unittest.main()
